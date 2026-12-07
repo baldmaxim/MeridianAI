@@ -1,4 +1,5 @@
 import { useRegisterSW } from 'virtual:pwa-register/react';
+import { activateAppUpdate } from '../lib/activateAppUpdate';
 
 /** Как часто просить браузер проверить новый service worker. */
 export const SW_UPDATE_INTERVAL_MS = 30 * 60 * 1000;
@@ -12,10 +13,9 @@ let updateTimer: ReturnType<typeof setInterval> | undefined;
  * Раз в 30 минут вызывает registration.update(). Вызывать один раз — из AppUpdateBanner.
  */
 export function useAppUpdate() {
-  const {
-    needRefresh: [needRefresh],
-    updateServiceWorker,
-  } = useRegisterSW({
+  const { needRefresh: [needRefresh] } = useRegisterSW({
+    // Перезагрузку запускает только баннер после подтверждения в этой вкладке.
+    onNeedReload: () => {},
     onRegisteredSW: (_swUrl, registration) => {
       if (!registration || updateTimer) return;
       updateTimer = setInterval(() => {
@@ -27,26 +27,10 @@ export function useAppUpdate() {
     },
   });
 
-  /**
-   * Активирует ожидающий SW и перезагружает страницу. Перезагрузку делаем сами:
-   * плагин перезагружает только при `controlling.isUpdate`, а его нет, если страницу
-   * открыли без активного SW (первый заход, Ctrl+Shift+R) — тогда кнопка «молчала».
-   */
+  /** Ждёт активации новой версии, чтобы следующая навигация получила свежий HTML. */
   const applyUpdate = async () => {
-    let done = false;
-    const reload = () => {
-      if (done) return;
-      done = true;
-      window.location.reload();
-    };
-    const waiting = (await navigator.serviceWorker?.getRegistration())?.waiting;
-    if (!waiting) return reload(); // уже активирован (другой вкладкой) — просто перезагрузить
-    navigator.serviceWorker.addEventListener('controllerchange', reload, { once: true });
-    waiting.addEventListener('statechange', () => {
-      if (waiting.state === 'activated') reload();
-    });
-    void updateServiceWorker(true); // шлёт SKIP_WAITING ожидающему SW
-    setTimeout(reload, 4000); // страховка, если события не пришли
+    const registration = await navigator.serviceWorker.getRegistration();
+    await activateAppUpdate(registration?.waiting ?? registration?.active);
   };
 
   return { updateAvailable: needRefresh, applyUpdate };
