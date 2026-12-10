@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use futures_util::{Sink, StreamExt};
 use log::{debug, info, warn};
 use tauri::{AppHandle, Manager};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tokio::time::{interval, sleep, timeout, MissedTickBehavior};
 use tokio_tungstenite::tungstenite::Message;
 
@@ -73,6 +73,8 @@ pub(super) struct LiveContext {
 /// A running live link. `stop` ends it and waits for the thread.
 pub(super) struct LiveStream {
     stop: watch::Sender<bool>,
+    /// Text frames for the server from the commands (sides of speakers, hint requests).
+    outbox: mpsc::UnboundedSender<String>,
     thread: Option<JoinHandle<()>>,
     status: Arc<Mutex<LiveStatus>>,
 }
@@ -80,6 +82,7 @@ pub(super) struct LiveStream {
 impl LiveStream {
     pub(super) fn start(ctx: LiveContext) -> Option<Self> {
         let (stop, stop_rx) = watch::channel(false);
+        let (outbox, outbox_rx) = mpsc::unbounded_channel();
         let status = Arc::new(Mutex::new(LiveStatus::default()));
         let reporter = Reporter {
             app: ctx.app.clone(),
@@ -104,11 +107,12 @@ impl LiveStream {
                         return;
                     }
                 };
-                runtime.block_on(run(ctx, reporter, stop_rx));
+                runtime.block_on(run(ctx, reporter, stop_rx, outbox_rx));
             });
         match spawned {
             Ok(thread) => Some(Self {
                 stop,
+                outbox,
                 thread: Some(thread),
                 status,
             }),
@@ -124,6 +128,17 @@ impl LiveStream {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
+    }
+
+    /// Hands a text frame to the live connection. Only while the link is
+    /// online: a frame that waited for a reconnection would go out much later.
+    pub(super) fn send_text(&self, text: String) -> Result<(), String> {
+        if self.status().state != LiveState::Online {
+            return Err("Нет связи с сервером: действие доступно, пока идёт онлайн-встреча".into());
+        }
+        self.outbox
+            .send(text)
+            .map_err(|_| "Связь с сервером закрыта".to_string())
     }
 
     /// Sends the audio that is left, asks the server for the last phrases
@@ -180,7 +195,12 @@ async fn wait_reset(reset: &mut watch::Receiver<u64>) {
     }
 }
 
-async fn run(ctx: LiveContext, reporter: Reporter, mut stop: watch::Receiver<bool>) {
+async fn run(
+    ctx: LiveContext,
+    reporter: Reporter,
+    mut stop: watch::Receiver<bool>,
+    mut outbox: mpsc::UnboundedReceiver<String>,
+) {
     let mut reset = ctx.reset.clone();
     reset.borrow_and_update();
     let mut backoff = Backoff::default();
@@ -196,7 +216,7 @@ async fn run(ctx: LiveContext, reporter: Reporter, mut stop: watch::Receiver<boo
         first = false;
         let ended = tokio::select! {
             biased;
-            ended = attempt(&ctx, &reporter, &mut stop) => ended,
+            ended = attempt(&ctx, &reporter, &mut stop, &mut outbox) => ended,
             () = wait_reset(&mut reset) => {
                 // The socket is dropped with the attempt; what it carried is gone.
                 ctx.tap.set_enabled(false);
@@ -258,6 +278,7 @@ async fn attempt(
     ctx: &LiveContext,
     reporter: &Reporter,
     stop: &mut watch::Receiver<bool>,
+    outbox: &mut mpsc::UnboundedReceiver<String>,
 ) -> Ended {
     let accounts = ctx.app.state::<Arc<AccountStore>>();
     let prepared = until_stop(stop, prepare_live(&accounts, &ctx.db, &ctx.meeting.id)).await;
@@ -301,7 +322,7 @@ async fn attempt(
             }
         }
     };
-    stream(ctx, reporter, stop, socket).await
+    stream(ctx, reporter, stop, outbox, socket).await
 }
 
 fn error_kind(e: &tokio_tungstenite::tungstenite::Error) -> &'static str {
@@ -352,6 +373,7 @@ async fn stream<S>(
     ctx: &LiveContext,
     reporter: &Reporter,
     stop: &mut watch::Receiver<bool>,
+    outbox: &mut mpsc::UnboundedReceiver<String>,
     socket: S,
 ) -> Ended
 where
@@ -366,6 +388,8 @@ where
         held: connected_at.elapsed() >= STABLE_AFTER,
     };
 
+    // What the commands left for an earlier connection is stale now.
+    while outbox.try_recv().is_ok() {}
     // Audio starts from the present: the tap keeps nothing from before.
     ctx.tap.set_enabled(true);
     let inbox = Inbox::new(ctx, ctx.timeline.seconds());
@@ -450,6 +474,14 @@ where
                 if dropped != reported_drops {
                     reported_drops = dropped;
                     warn!("Live link is slow: {dropped} samples dropped so far");
+                }
+            },
+            Some(text) = outbox.recv() => {
+                if recording {
+                    if let Err(reason) = send(&mut write, Message::text(text)).await {
+                        ctx.tap.set_enabled(false);
+                        return lost(&reason);
+                    }
                 }
             },
             _ = ping.tick() => {

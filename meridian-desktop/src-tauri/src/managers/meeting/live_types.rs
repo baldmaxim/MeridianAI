@@ -67,6 +67,54 @@ pub struct MeetingParticipants {
     pub participants: Vec<LiveParticipant>,
 }
 
+/// One hint card of the assistant.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+pub struct SuggestionCard {
+    /// The server's id of the card (not always there).
+    pub id: Option<String>,
+    /// `say_now`, `ask`, `counter`, `risk`, `fixation`, `trade_concession`,
+    /// `pause`, `clarify`, `summarize`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub title: Option<String>,
+    pub text: String,
+    /// Why the assistant says so.
+    pub why: Option<String>,
+}
+
+/// The assistant gave hint cards for the meeting.
+#[derive(Clone, Debug, Serialize, Type, Event)]
+pub struct MeetingSuggestion {
+    pub meeting_id: String,
+    /// Came by itself (not asked for by the user).
+    pub is_auto: bool,
+    pub cards: Vec<SuggestionCard>,
+}
+
+/// The assistant started or finished composing a hint the user asked for.
+#[derive(Clone, Debug, Serialize, Type, Event)]
+pub struct MeetingSuggestionLoading {
+    pub meeting_id: String,
+    pub loading: bool,
+}
+
+/// The side and the name of a speaker of the server's recognition.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+pub struct SpeakerRole {
+    /// The server's label (`s1_speaker_0`).
+    pub label: String,
+    /// `self`, `opponent` or none.
+    pub side: Option<String>,
+    pub name: Option<String>,
+}
+
+/// Sides and names of all the speakers of the meeting (the whole list, every time).
+#[derive(Clone, Debug, Serialize, Type, Event)]
+pub struct MeetingSpeakerRoles {
+    pub meeting_id: String,
+    pub roles: Vec<SpeakerRole>,
+}
+
 /// What happened to the link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LinkEvent {

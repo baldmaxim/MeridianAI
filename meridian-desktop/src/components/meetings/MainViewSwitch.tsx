@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 export interface MainViewOption<T extends string> {
   id: T;
   label: string;
+  /** A count on the option (e.g. unread items); hidden when zero or absent. */
+  badge?: number;
 }
 
 interface MainViewSwitchProps<T extends string> {
@@ -32,13 +34,23 @@ export const MainViewSwitch = <T extends string>({
           role="radio"
           aria-checked={value === option.id}
           onClick={() => onChange(option.id)}
-          className={`min-h-8 min-w-24 cursor-pointer rounded-md px-3 text-xs font-medium transition-colors duration-200 focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary motion-reduce:transition-none ${
+          className={`relative min-h-8 min-w-20 cursor-pointer rounded-md px-3 text-xs font-medium transition-colors duration-200 focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary motion-reduce:transition-none ${
             value === option.id
               ? "bg-logo-primary text-on-accent"
               : "text-muted hover:text-text"
           }`}
         >
           {option.label}
+          {option.badge ? (
+            <span
+              aria-label={t("meetings.view.unreadBadge", {
+                count: option.badge,
+              })}
+              className="absolute -end-1 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-logo-primary px-1 font-mono text-[10px] font-semibold leading-none text-on-accent ring-1 ring-surface"
+            >
+              {option.badge}
+            </span>
+          ) : null}
         </button>
       ))}
     </div>

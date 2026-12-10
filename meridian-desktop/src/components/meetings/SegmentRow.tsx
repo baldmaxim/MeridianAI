@@ -7,6 +7,7 @@ import {
   foreignLanguageBadge,
   formatDiarizedSpeaker,
 } from "@/lib/utils/liveSegment";
+import { useLiveHintsStore } from "@/stores/liveHintsStore";
 import { useMeetingStore, type VoiceSide } from "@/stores/meetingStore";
 import { VoiceMenu } from "./VoiceMenu";
 
@@ -68,17 +69,26 @@ export const SegmentRow: React.FC<SegmentRowProps> = ({
   const badge = foreignLanguageBadge(segment.language);
   const translation = segment.translation?.trim() || null;
   const mainText = translation ?? segment.text;
+  // The side the user (or the server) gave the speaker wins over the channel.
+  const role = useLiveHintsStore((s) =>
+    serverSpeaker && s.meetingId === segment.meeting_id
+      ? s.roles[serverSpeaker]
+      : undefined,
+  );
   const sideCaption =
-    segment.channel === "mic" || segment.channel === "system"
-      ? t(`meetings.speaker.${side.label}`)
-      : null;
+    role?.side === "self" || role?.side === "opponent"
+      ? t(`meetings.voice.${role.side}`)
+      : segment.channel === "mic" || segment.channel === "system"
+        ? t(`meetings.speaker.${side.label}`)
+        : null;
   const serverCaption = serverSpeaker
     ? [
-        formatDiarizedSpeaker(
-          serverSpeaker,
-          t("meetings.speaker.prefix"),
-          (count) => t("meetings.speaker.session", { count }),
-        ),
+        role?.name ??
+          formatDiarizedSpeaker(
+            serverSpeaker,
+            t("meetings.speaker.prefix"),
+            (count) => t("meetings.speaker.session", { count }),
+          ),
         sideCaption,
       ]
         .filter(Boolean)

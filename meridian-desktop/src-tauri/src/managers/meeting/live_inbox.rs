@@ -13,7 +13,11 @@ use super::live_proto::{
 };
 use super::live_stream::LiveContext;
 use super::live_types::LiveParticipant;
-use super::{now_iso, MeetingPartial, MeetingParticipants, MeetingSegment, Segment};
+use super::live_types::{SpeakerRole, SuggestionCard};
+use super::{
+    now_iso, MeetingPartial, MeetingParticipants, MeetingSegment, MeetingSpeakerRoles,
+    MeetingSuggestion, MeetingSuggestionLoading, Segment,
+};
 
 /// Side hints that came before their phrase are kept this many.
 const MAX_PENDING_SIDES: usize = 64;
@@ -89,6 +93,23 @@ impl<'a> Inbox<'a> {
         let _ = MeetingParticipants {
             meeting_id: self.ctx.meeting.id.clone(),
             participants,
+        }
+        .emit(&self.ctx.app);
+    }
+
+    fn suggestion(&self, is_auto: bool, cards: Vec<SuggestionCard>) {
+        let _ = MeetingSuggestion {
+            meeting_id: self.ctx.meeting.id.clone(),
+            is_auto,
+            cards,
+        }
+        .emit(&self.ctx.app);
+    }
+
+    fn speaker_roles(&self, roles: Vec<SpeakerRole>) {
+        let _ = MeetingSpeakerRoles {
+            meeting_id: self.ctx.meeting.id.clone(),
+            roles,
         }
         .emit(&self.ctx.app);
     }
@@ -192,6 +213,15 @@ impl<'a> Inbox<'a> {
                 return Handled::Joined(connection_id);
             }
             ServerEvent::Participants(list) => self.participants(list),
+            ServerEvent::Suggestion { is_auto, cards } => self.suggestion(is_auto, cards),
+            ServerEvent::SuggestionLoading { loading } => {
+                let _ = MeetingSuggestionLoading {
+                    meeting_id: id.clone(),
+                    loading,
+                }
+                .emit(&self.ctx.app);
+            }
+            ServerEvent::SpeakerRoles(roles) => self.speaker_roles(roles),
             ServerEvent::Error { message } => warn!("Live server error: {message}"),
             ServerEvent::Pong | ServerEvent::Other => {}
         }

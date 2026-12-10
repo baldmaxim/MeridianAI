@@ -32,6 +32,7 @@ mod db_voices;
 mod documents;
 mod echo;
 mod exit;
+mod live_commands;
 mod live_conn;
 mod live_inbox;
 mod live_mix;
@@ -83,7 +84,10 @@ pub use db_transcriptions::{
 };
 pub use db_voices::MeetingVoice;
 pub use documents::AddDocumentsResult;
-pub use live_types::{LiveParticipant, MeetingLive, MeetingParticipants, MeetingPartial};
+pub use live_types::{
+    LiveParticipant, MeetingLive, MeetingParticipants, MeetingPartial, MeetingSpeakerRoles,
+    MeetingSuggestion, MeetingSuggestionLoading,
+};
 use session::{Session, Slot};
 pub use storage::export_channel_wav;
 pub use transcriptions::{audio_mime, delete_local_copy, TranscriptionsChanged};

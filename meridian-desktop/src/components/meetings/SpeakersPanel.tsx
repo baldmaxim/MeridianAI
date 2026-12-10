@@ -5,6 +5,7 @@ import { PanelLeftClose, Users } from "lucide-react";
 import type { MeetingInfo, MeetingVoice } from "@/bindings";
 import { useSidePanelCollapsed } from "@/hooks/useSidePanelCollapsed";
 import { useMeetingStore, type VoiceSide } from "@/stores/meetingStore";
+import { LiveSpeakersSection } from "./LiveSpeakersSection";
 import { MAX_PARTICIPANTS, MIN_PARTICIPANTS } from "./ParticipantsSelect";
 
 const STORAGE_KEY = "meridian.meetingSpeakersCollapsed";
@@ -47,6 +48,13 @@ export const SpeakersPanel: React.FC<SpeakersPanelProps> = ({ meeting }) => {
   const setMaxSpeakers = useMeetingStore((s) => s.setMaxSpeakers);
   const isActive = useMeetingStore((s) => s.active?.id === meeting.id);
   const unassigned = voices.filter((v) => sideOf(v) === null).length;
+  // Speakers of the server's recognition (online meetings): no local voices.
+  const hasServerSpeakers = useMeetingStore(
+    (s) => s.details?.segments.some((seg) => seg.speaker?.trim()) ?? false,
+  );
+  const liveEditable = useMeetingStore(
+    (s) => s.active?.id === meeting.id && s.live.state === "online",
+  );
 
   const handleSide = async (label: string, side: VoiceSide) => {
     const error = await setVoiceSide(label, side);
@@ -157,7 +165,9 @@ export const SpeakersPanel: React.FC<SpeakersPanelProps> = ({ meeting }) => {
         </p>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 py-2">
-        {voices.length === 0 ? (
+        {voices.length === 0 && hasServerSpeakers ? (
+          <LiveSpeakersSection meetingId={meeting.id} editable={liveEditable} />
+        ) : voices.length === 0 ? (
           <p className="mt-4 text-center text-xs text-muted">
             {t("meetings.speakers.empty")}
           </p>

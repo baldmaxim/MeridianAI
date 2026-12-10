@@ -427,6 +427,29 @@ async meetingVoiceSetSide(meetingId: string, label: string, side: string | null)
 }
 },
 /**
+ * Sets the side (`self`, `opponent`, `None` clears it) and, when `display_name`
+ * is given, the name of a speaker the server told apart, over the live link.
+ */
+async meetingLiveSetSpeakerRole(meetingId: string, label: string, side: string | null, displayName: string | null) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("meeting_live_set_speaker_role", { meetingId, label, side, displayName }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Asks the assistant for a hint now (the cards come as an event).
+ */
+async meetingLiveRequestSuggestion(meetingId: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("meeting_live_request_suggestion", { meetingId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Sets the number of participants (2..=10) of a meeting, in any state of it.
  * The voices are re-clustered by it at the next stop.
  */
@@ -858,7 +881,10 @@ meetingPartial: MeetingPartial,
 meetingParticipants: MeetingParticipants,
 meetingSegment: MeetingSegment,
 meetingSegmentRemoved: MeetingSegmentRemoved,
+meetingSpeakerRoles: MeetingSpeakerRoles,
 meetingState: MeetingState,
+meetingSuggestion: MeetingSuggestion,
+meetingSuggestionLoading: MeetingSuggestionLoading,
 meetingSystemSilent: MeetingSystemSilent,
 meetingVoices: MeetingVoices,
 syncState: SyncState,
@@ -871,7 +897,10 @@ meetingPartial: "meeting-partial",
 meetingParticipants: "meeting-participants",
 meetingSegment: "meeting-segment",
 meetingSegmentRemoved: "meeting-segment-removed",
+meetingSpeakerRoles: "meeting-speaker-roles",
 meetingState: "meeting-state",
+meetingSuggestion: "meeting-suggestion",
+meetingSuggestionLoading: "meeting-suggestion-loading",
 meetingSystemSilent: "meeting-system-silent",
 meetingVoices: "meeting-voices",
 syncState: "sync-state",
@@ -1146,6 +1175,10 @@ export type MeetingSegment = { segment: Segment }
  * brought as well (an online meeting, the copy was not on the server yet).
  */
 export type MeetingSegmentRemoved = { meeting_id: string; segment_id: string }
+/**
+ * Sides and names of all the speakers of the meeting (the whole list, every time).
+ */
+export type MeetingSpeakerRoles = { meeting_id: string; roles: SpeakerRole[] }
 export type MeetingState = { kind: MeetingStateKind; meeting_id: string; queue_len: number; channel: string | null; message: string | null }
 export type MeetingStateKind = "started" | 
 /**
@@ -1169,6 +1202,18 @@ export type MeetingStatus = "recording" | "stopped" |
  * The app went away while recording; the audio up to then is on disk.
  */
 "interrupted"
+/**
+ * The assistant gave hint cards for the meeting.
+ */
+export type MeetingSuggestion = { meeting_id: string; 
+/**
+ * Came by itself (not asked for by the user).
+ */
+is_auto: boolean; cards: SuggestionCard[] }
+/**
+ * The assistant started or finished composing a hint the user asked for.
+ */
+export type MeetingSuggestionLoading = { meeting_id: string; loading: boolean }
 /**
  * The computer's sound has been silent for a minute (`silent: true`), or
  * came back (`false`). An online meeting only.
@@ -1387,6 +1432,18 @@ source: string; included: boolean; page_count: number | null;
  * documentation (not tied to a submission).
  */
 offer_submission: string | null }
+/**
+ * The side and the name of a speaker of the server's recognition.
+ */
+export type SpeakerRole = { 
+/**
+ * The server's label (`s1_speaker_0`).
+ */
+label: string; 
+/**
+ * `self`, `opponent` or none.
+ */
+side: string | null; name: string | null }
 export type StartMeetingRequest = { title: string; capture_mode: CaptureMode; 
 /**
  * `None`: the microphone chosen in settings, else the system default.
@@ -1409,6 +1466,23 @@ negotiation_type?: string | null; key_terms?: string | null; opponent_weaknesses
  * How many people speak (2..10); `None`: not known.
  */
 max_speakers?: number | null }
+/**
+ * One hint card of the assistant.
+ */
+export type SuggestionCard = { 
+/**
+ * The server's id of the card (not always there).
+ */
+id: string | null; 
+/**
+ * `say_now`, `ask`, `counter`, `risk`, `fixation`, `trade_concession`,
+ * `pause`, `clarify`, `summarize`.
+ */
+type: string; title: string | null; text: string; 
+/**
+ * Why the assistant says so.
+ */
+why: string | null }
 /**
  * A meeting's sync state or the status changed (`meeting_id` says which
  * meeting, when it is one; reload it with `get_meeting`/`list_meetings`).

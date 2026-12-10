@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { events } from "@/bindings";
+import { useLiveHintsStore } from "@/stores/liveHintsStore";
 import { useMeetingStore } from "@/stores/meetingStore";
 
 /**
@@ -70,6 +71,26 @@ export const useMeetingEvents = (
     track(
       events.meetingParticipants.listen((e) =>
         store.applyParticipants(e.payload.meeting_id, e.payload.participants),
+      ),
+    );
+    const hints = useLiveHintsStore.getState();
+    track(
+      events.meetingSuggestion.listen((e) =>
+        hints.applySuggestion(
+          e.payload.meeting_id,
+          e.payload.is_auto,
+          e.payload.cards,
+        ),
+      ),
+    );
+    track(
+      events.meetingSuggestionLoading.listen((e) =>
+        hints.applyLoading(e.payload.meeting_id, e.payload.loading),
+      ),
+    );
+    track(
+      events.meetingSpeakerRoles.listen((e) =>
+        hints.applyRoles(e.payload.meeting_id, e.payload.roles),
       ),
     );
     track(

@@ -3,11 +3,15 @@
 //!
 //! Client -> server: `start_listening`, `stop_listening`, `ping`,
 //! `audio_source_levels`; binary: PCM 16 kHz mono s16le.
+//! Also: `set_speaker_role` and `request_suggestion`.
 //! Server -> client: `transcript` (partial), `committed_transcript`,
-//! `segment_translation`, `segment_speaker`, `error`, `pong`, and the
-//! refusals; everything else the room says is ignored.
+//! `segment_translation`, `segment_speaker`, `suggestion`, `suggestion_loading`,
+//! `speaker_roles_updated`, `error`, `pong`, and the refusals; everything else
+//! the room says is ignored.
 
 use serde_json::{json, Value};
+
+use super::live_types::{SpeakerRole, SuggestionCard};
 
 /// Close codes of the server that end the attempts (the meeting is not
 /// ours, is closed, or the token is revoked).
@@ -62,6 +66,17 @@ pub(super) enum ServerEvent {
     },
     /// Who is connected to the room now (one entry per connection).
     Participants(Vec<RoomParticipant>),
+    /// Hint cards of the assistant (automatic or asked for).
+    Suggestion {
+        is_auto: bool,
+        cards: Vec<SuggestionCard>,
+    },
+    /// The assistant is composing a manually asked hint.
+    SuggestionLoading {
+        loading: bool,
+    },
+    /// Sides and names of the speakers (the whole map, every time).
+    SpeakerRoles(Vec<SpeakerRole>),
     Pong,
     /// Anything else the room sends.
     Other,
@@ -122,6 +137,75 @@ fn participant_of(value: &Value) -> Option<RoomParticipant> {
             .and_then(Value::as_bool)
             .unwrap_or(false),
     })
+}
+
+/// The cards of a `suggestion` message. An old server (or a message without
+/// `cards`) sends one plain text with its type.
+fn cards_of(value: &Value) -> Vec<SuggestionCard> {
+    let mut cards: Vec<SuggestionCard> = value
+        .get("cards")
+        .and_then(Value::as_array)
+        .map(|items| items.iter().filter_map(card_of).collect())
+        .unwrap_or_default();
+    if cards.is_empty() {
+        if let Some(text) = text_of(value, "text") {
+            cards.push(SuggestionCard {
+                id: None,
+                kind: text_of(value, "suggestion_type").unwrap_or_else(|| "clarify".to_string()),
+                title: None,
+                text,
+                why: None,
+            });
+        }
+    }
+    cards
+}
+
+fn card_of(value: &Value) -> Option<SuggestionCard> {
+    Some(SuggestionCard {
+        id: text_of(value, "id"),
+        kind: text_of(value, "type").unwrap_or_else(|| "clarify".to_string()),
+        title: text_of(value, "title"),
+        text: text_of(value, "text")?,
+        why: text_of(value, "why"),
+    })
+}
+
+/// `{"roles": {label: side}, "names": {label: name}}` as one list by label.
+fn speaker_roles_of(value: &Value) -> Vec<SpeakerRole> {
+    let roles = value.get("roles").and_then(Value::as_object);
+    let names = value.get("names").and_then(Value::as_object);
+    let side_of = |label: &str| {
+        roles
+            .and_then(|r| r.get(label))
+            .and_then(Value::as_str)
+            .filter(|s| *s == "self" || *s == "opponent")
+            .map(str::to_string)
+    };
+    let name_of = |label: &str| {
+        names
+            .and_then(|n| n.get(label))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    let mut labels: Vec<&String> = roles
+        .into_iter()
+        .chain(names)
+        .flat_map(|m| m.keys())
+        .collect();
+    labels.sort();
+    labels.dedup();
+    labels
+        .into_iter()
+        .map(|label| SpeakerRole {
+            side: side_of(label),
+            name: name_of(label),
+            label: label.clone(),
+        })
+        .filter(|r| r.side.is_some() || r.name.is_some())
+        .collect()
 }
 
 /// Reads a text frame. `None`: not JSON or no `type` (ignored by the caller).
@@ -207,6 +291,21 @@ pub(super) fn parse_server_message(raw: &str) -> Option<ServerEvent> {
             }
             None => ServerEvent::Other,
         },
+        "suggestion" => {
+            let cards = cards_of(&value);
+            if cards.is_empty() {
+                ServerEvent::Other
+            } else {
+                ServerEvent::Suggestion {
+                    is_auto: value.get("is_auto").and_then(Value::as_bool) == Some(true),
+                    cards,
+                }
+            }
+        }
+        "suggestion_loading" => ServerEvent::SuggestionLoading {
+            loading: value.get("loading").and_then(Value::as_bool) == Some(true),
+        },
+        "speaker_roles_updated" => ServerEvent::SpeakerRoles(speaker_roles_of(&value)),
         "pong" => ServerEvent::Pong,
         _ => ServerEvent::Other,
     })
@@ -244,6 +343,29 @@ pub(super) fn stop_listening() -> String {
 
 pub(super) fn ping(ts_ms: u64) -> String {
     json!({ "type": "ping", "ts": ts_ms }).to_string()
+}
+
+/// Sets the side (`self`, `opponent`; `None` clears it) of a speaker by the
+/// server's label. `display_name` is sent only when the name is being changed
+/// (empty clears it): the server overwrites the name whenever the key is there.
+pub(super) fn set_speaker_role(
+    label: &str,
+    side: Option<&str>,
+    display_name: Option<&str>,
+) -> String {
+    let mut message = json!({
+        "type": "set_speaker_role",
+        "name": label,
+        "side": side.unwrap_or(""),
+    });
+    if let (Some(name), Some(object)) = (display_name, message.as_object_mut()) {
+        object.insert("display_name".to_string(), json!(name));
+    }
+    message.to_string()
+}
+
+pub(super) fn request_suggestion() -> String {
+    json!({ "type": "request_suggestion" }).to_string()
 }
 
 /// Levels of the two sources, as linear amplitudes 0..1.
@@ -473,6 +595,99 @@ mod tests {
             parse_server_message(r#"{"type":"room_participants","participants":"x"}"#),
             Some(ServerEvent::Other)
         );
+    }
+
+    #[test]
+    fn suggestion_cards_are_read() {
+        let raw = r#"{"type":"suggestion","is_auto":true,"text":"Уточните срок","suggestion_type":"ask",
+            "confidence":80,"degraded":false,"source_mode":"auto","cards":[
+              {"id":null,"type":"counter","priority":2,"title":"Срок","text":"Срок 30 дней","why":"В договоре 45",
+               "evidence":[],"confidence":0.8,"created_at":null},
+              {"type":"ask","text":"  "},
+              {"type":"zzz","priority":"x","text":"Второе"}
+            ]}"#;
+        let Some(ServerEvent::Suggestion { is_auto, cards }) = parse_server_message(raw) else {
+            panic!("suggestion expected");
+        };
+        assert!(is_auto);
+        assert_eq!(cards.len(), 2);
+        assert_eq!(cards[0].kind, "counter");
+        assert_eq!(cards[0].title.as_deref(), Some("Срок"));
+        assert_eq!(cards[0].why.as_deref(), Some("В договоре 45"));
+        assert_eq!(cards[0].id, None);
+        // A wrong priority does not matter.
+        assert_eq!(cards[1].title, None);
+
+        // Without `cards` the plain text is the one card.
+        let Some(ServerEvent::Suggestion { is_auto, cards }) = parse_server_message(
+            r#"{"type":"suggestion","is_auto":false,"text":"Пауза","suggestion_type":"pause"}"#,
+        ) else {
+            panic!("suggestion expected");
+        };
+        assert!(!is_auto);
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].kind, "pause");
+        assert_eq!(cards[0].text, "Пауза");
+        // Nothing to show.
+        assert_eq!(
+            parse_server_message(r#"{"type":"suggestion","text":""}"#),
+            Some(ServerEvent::Other)
+        );
+    }
+
+    #[test]
+    fn suggestion_loading_and_speaker_roles_are_read() {
+        assert_eq!(
+            parse_server_message(r#"{"type":"suggestion_loading","loading":true}"#),
+            Some(ServerEvent::SuggestionLoading { loading: true })
+        );
+        assert_eq!(
+            parse_server_message(r#"{"type":"suggestion_loading","loading":false}"#),
+            Some(ServerEvent::SuggestionLoading { loading: false })
+        );
+        assert_eq!(
+            parse_server_message(
+                r#"{"type":"speaker_roles_updated","roles":{"s1_speaker_1":"opponent","s1_speaker_0":"self","x":"third"},
+                    "names":{"s1_speaker_1":" Иван ","s1_speaker_2":"Пётр"}}"#
+            ),
+            Some(ServerEvent::SpeakerRoles(vec![
+                SpeakerRole {
+                    label: "s1_speaker_0".to_string(),
+                    side: Some("self".to_string()),
+                    name: None,
+                },
+                SpeakerRole {
+                    label: "s1_speaker_1".to_string(),
+                    side: Some("opponent".to_string()),
+                    name: Some("Иван".to_string()),
+                },
+                SpeakerRole {
+                    label: "s1_speaker_2".to_string(),
+                    side: None,
+                    name: Some("Пётр".to_string()),
+                },
+            ]))
+        );
+        assert_eq!(
+            parse_server_message(r#"{"type":"speaker_roles_updated","roles":{},"names":{}}"#),
+            Some(ServerEvent::SpeakerRoles(vec![]))
+        );
+    }
+
+    #[test]
+    fn speaker_role_and_suggestion_requests_have_the_sites_shape() {
+        let side: Value =
+            serde_json::from_str(&set_speaker_role("s1_speaker_0", Some("self"), None)).unwrap();
+        assert_eq!(side["type"], "set_speaker_role");
+        assert_eq!(side["name"], "s1_speaker_0");
+        assert_eq!(side["side"], "self");
+        // The name key is absent unless the name is being set.
+        assert!(side.get("display_name").is_none());
+        let cleared: Value =
+            serde_json::from_str(&set_speaker_role("s1_speaker_0", None, Some(""))).unwrap();
+        assert_eq!(cleared["side"], "");
+        assert_eq!(cleared["display_name"], "");
+        assert_eq!(request_suggestion(), r#"{"type":"request_suggestion"}"#);
     }
 
     #[test]

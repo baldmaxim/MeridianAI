@@ -294,6 +294,32 @@ pub fn meeting_voice_set_side(
     Ok(())
 }
 
+/// Sets the side (`self`, `opponent`, `None` clears it) and, when `display_name`
+/// is given, the name of a speaker the server told apart, over the live link.
+#[tauri::command]
+#[specta::specta]
+pub fn meeting_live_set_speaker_role(
+    app: AppHandle,
+    meeting_id: String,
+    label: String,
+    side: Option<String>,
+    display_name: Option<String>,
+) -> Result<(), String> {
+    manager(&app).live_set_speaker_role(
+        &meeting_id,
+        &label,
+        side.as_deref(),
+        display_name.as_deref(),
+    )
+}
+
+/// Asks the assistant for a hint now (the cards come as an event).
+#[tauri::command]
+#[specta::specta]
+pub fn meeting_live_request_suggestion(app: AppHandle, meeting_id: String) -> Result<(), String> {
+    manager(&app).live_request_suggestion(&meeting_id)
+}
+
 /// Sets the number of participants (2..=10) of a meeting, in any state of it.
 /// The voices are re-clustered by it at the next stop.
 #[tauri::command]

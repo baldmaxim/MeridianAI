@@ -73,6 +73,14 @@ pub(super) struct Session {
 }
 
 impl Session {
+    /// A text frame to the server through the live link of this session.
+    pub(super) fn live_send(&self, text: String) -> Result<(), String> {
+        self.live
+            .as_ref()
+            .ok_or_else(|| "Нет связи с сервером".to_string())?
+            .send_text(text)
+    }
+
     pub(super) fn live_status(&self) -> LiveStatus {
         self.live
             .as_ref()

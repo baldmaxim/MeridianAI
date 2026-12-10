@@ -478,7 +478,9 @@
       "panelLabel": "Meeting data",
       "mainSwitchLabel": "What to show in the main area",
       "mainNotes": "Notes",
-      "mainChat": "Chat"
+      "mainHints": "Hints",
+      "mainChat": "Chat",
+      "unreadBadge": "New hints: {{count}}"
     },
     "levels": {
       "us": "Us",
@@ -503,7 +505,30 @@
       "empty": "Voices appear as they are recognized",
       "collapse": "Collapse the speakers panel",
       "expand": "Expand the speakers panel",
-      "sideLabel": "Whose voice: {{voice}}"
+      "sideLabel": "Whose voice: {{voice}}",
+      "liveOnly": "The side can be changed while the online meeting is running"
+    },
+    "hints": {
+      "title": "Assistant hints",
+      "ask": "Hint",
+      "askUnavailable": "Available while an online meeting is connected to the server",
+      "loading": "Composing a hint…",
+      "empty": "Hints will appear as the talk goes on. You can ask for one.",
+      "emptyStopped": "There are no hints in this meeting.",
+      "asked": "on request",
+      "why": "Why",
+      "requestFailed": "Could not ask for a hint",
+      "types": {
+        "say_now": "Say now",
+        "ask": "Ask",
+        "counter": "Counter",
+        "risk": "Risk",
+        "fixation": "Lock in",
+        "trade_concession": "Concession",
+        "pause": "Pause",
+        "clarify": "Clarify",
+        "summarize": "Summary"
+      }
     },
     "voice": {
       "menuLabel": "Whose voice is this: {{voice}}",

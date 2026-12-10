@@ -4,6 +4,7 @@ import { useAskChat } from "@/hooks/useAskChat";
 import { useMeetingSources } from "@/hooks/useMeetingSources";
 import { useRefineView } from "@/hooks/useRefineView";
 import { useStoredChoice } from "@/hooks/useStoredChoice";
+import { useLiveHintsStore } from "@/stores/liveHintsStore";
 import { useMeetingStore } from "@/stores/meetingStore";
 import { isResumable } from "@/lib/utils/meetingFormat";
 import { DeleteMeetingDialog } from "./DeleteMeetingDialog";
@@ -11,6 +12,7 @@ import { DeviceErrorBanner } from "./DeviceErrorBanner";
 import { InterruptedBanner } from "./InterruptedBanner";
 import { LocalMeetingHeader } from "./LocalMeetingHeader";
 import { LocalContextTab } from "./LocalContextTab";
+import { LiveHintsPane } from "./LiveHintsPane";
 import { LocalProtocolTab } from "./LocalProtocolTab";
 import { MainChatPane } from "./MainChatPane";
 import { MainViewSwitch, type MainViewOption } from "./MainViewSwitch";
@@ -26,9 +28,9 @@ import {
 import { TranscriptPane } from "./TranscriptPane";
 
 type PanelTab = "transcript" | "context" | "protocol";
-type MainView = "notes" | "chat";
+type MainView = "notes" | "hints" | "chat";
 
-const MAIN_VIEWS: readonly MainView[] = ["notes", "chat"];
+const MAIN_VIEWS: readonly MainView[] = ["notes", "hints", "chat"];
 
 interface LocalMeetingScreenProps {
   resuming: boolean;
@@ -66,6 +68,25 @@ export const LocalMeetingScreen: React.FC<LocalMeetingScreenProps> = ({
   );
   const sources = useMeetingSources({ meetingId, serverMeetingId });
   const chat = useAskChat(serverMeetingId);
+  // The hints come only through the live link: shown while recording, and
+  // afterwards while there is something to read.
+  const hasHints = useLiveHintsStore(
+    (s) => s.meetingId === meetingId && s.hints.length > 0,
+  );
+  const unreadHints = useLiveHintsStore((s) =>
+    s.meetingId === meetingId ? s.unread : 0,
+  );
+  const setHintsViewing = useLiveHintsStore((s) => s.setViewing);
+  const showHints = isActive || hasHints;
+  const shownView = showHints || mainView !== "hints" ? mainView : "notes";
+  const hintsOnScreen = shownView === "hints";
+
+  useEffect(() => {
+    if (meetingId) setHintsViewing(meetingId, hintsOnScreen);
+    return () => {
+      if (meetingId) setHintsViewing(meetingId, false);
+    };
+  }, [meetingId, hintsOnScreen, setHintsViewing]);
 
   // Another meeting: back to the refined transcript.
   useEffect(() => {
@@ -103,6 +124,15 @@ export const LocalMeetingScreen: React.FC<LocalMeetingScreenProps> = ({
   ];
   const mainOptions: MainViewOption<MainView>[] = [
     { id: "notes", label: t("meetings.view.mainNotes") },
+    ...(showHints
+      ? [
+          {
+            id: "hints" as const,
+            label: t("meetings.view.mainHints"),
+            badge: shownView === "hints" ? 0 : unreadHints,
+          },
+        ]
+      : []),
     { id: "chat", label: t("meetings.view.mainChat") },
   ];
 
@@ -129,18 +159,26 @@ export const LocalMeetingScreen: React.FC<LocalMeetingScreenProps> = ({
         <div className="flex min-h-0 min-w-0 flex-1 flex-col p-3">
           <MainViewSwitch
             options={mainOptions}
-            value={mainView}
+            value={shownView}
             onChange={setMainView}
           />
           {/* Both stay mounted: a note being typed and the chat survive a switch. */}
           <div
-            hidden={mainView !== "notes"}
+            hidden={shownView !== "notes"}
             className="flex min-h-0 flex-1 flex-col"
           >
             <NotesPane notes={notes} segments={segments} />
           </div>
+          {showHints && (
+            <div
+              hidden={shownView !== "hints"}
+              className="flex min-h-0 flex-1 flex-col"
+            >
+              <LiveHintsPane meetingId={meeting.id} recording={isActive} />
+            </div>
+          )}
           <div
-            hidden={mainView !== "chat"}
+            hidden={shownView !== "chat"}
             className="flex min-h-0 flex-1 flex-col"
           >
             <MainChatPane serverMeetingId={serverMeetingId} chat={chat} />
