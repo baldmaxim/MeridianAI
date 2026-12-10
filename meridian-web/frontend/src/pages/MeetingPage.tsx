@@ -3,6 +3,7 @@ import type { FC } from 'react';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { SideCalibration } from '../components/meeting/SideCalibration';
 import { useSelfHold } from '../hooks/useSelfHold';
+import { useConfirmedSave } from '../hooks/useConfirmedSave';
 import { useMeetingStore } from '../store/meetingStore';
 import { getSettings } from '../api/settings';
 import { createMeeting } from '../api/meetings';
@@ -213,15 +214,11 @@ export const MeetingPage: FC<IMeetingPageProps> = ({ meetingId, onBack }) => {
     if (store.isListening) setSessionMsgStart(store.messages.length);
   }
 
-  const [savingMeeting, setSavingMeeting] = useState(false);
-
-  const handleSaveMeeting = useCallback(() => {
-    if (savingMeeting) return;
-    setSavingMeeting(true);
-    sendJSON({ type: 'finalize_meeting', meeting_name: store.meetingName || undefined });
-    showToast('Встреча сохранена', 'success');
-    setTimeout(() => setSavingMeeting(false), SAVE_COOLDOWN_MS);
-  }, [sendJSON, store.meetingName, savingMeeting, showToast]);
+  const { saving: savingMeeting, save: handleSaveMeeting } = useConfirmedSave({
+    send: () => sendJSON({ type: 'finalize_meeting', meeting_name: store.meetingName || undefined }),
+    showToast,
+    cooldownMs: SAVE_COOLDOWN_MS,
+  });
 
   const handleRoleSelect = useCallback((roleId: number) => {
     sendJSON({ type: 'change_role', role_id: roleId });
