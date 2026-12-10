@@ -60,7 +60,7 @@ SUGGESTION_TYPES = ("request_suggestion", "strengthen_position")
 AUDIO_CONTROL_TYPES = ("start_listening", "stop_listening", "start_audio", "stop_audio")
 LIVE_TYPES = (
     "audio_source_levels", "audio_capture_metadata", "self_hold",
-    "clock_ping", "clock_report", "set_speaker_role", "mark_speaker",
+    "clock_ping", "clock_report", "set_speaker_role", "mark_speaker", "merge_speaker",
 )
 # Частые служебные сообщения и бинарные кадры перепроверяют токен раз в AUDIO_REAUTH_SEC,
 # остальные JSON-сообщения — каждый раз.

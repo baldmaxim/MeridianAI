@@ -71,6 +71,44 @@ describe('meetingStore', () => {
     expect(before[0].speaker).toBe('unknown_speaker');
   });
 
+  it('speaker_merged: ключ from → to в репликах, ходах, ролях и именах', () => {
+    const st = useMeetingStore.getState();
+    for (const [id, speaker] of [['a', 's1_speaker_0'], ['b', 's2_speaker_1'], ['c', 'Иван']]) {
+      st.addCommittedSegment({ segment_id: id, speaker, text: 'x', timestamp: '10:00' } as CommittedSegmentWire);
+    }
+    st.setSegmentSpeaker('b', 's2_speaker_1');
+    st.handleTurnUpdate({ turn_id: 't1', speaker: 's2_speaker_1', text: 'x', start_time: 0, end_time: 1, timestamp: '10:00', segment_count: 1 });
+    st.handleTurnUpdate({ turn_id: 't2', speaker: 's1_speaker_0', text: 'y', start_time: 2, end_time: 3, timestamp: '10:00', segment_count: 1 });
+    st.setSpeakerRoles({ s2_speaker_1: 'opponent' });
+    st.setSpeakerNames({ s2_speaker_1: 'Пётр' });
+    useMeetingStore.setState({ treeUnassigned: ['s2_speaker_1', 'Иван'] });
+
+    useMeetingStore.getState().mergeSpeaker('s2_speaker_1', 's1_speaker_0');
+
+    const s = useMeetingStore.getState();
+    expect(s.committedSegments.map((x) => x.speaker)).toEqual(['s1_speaker_0', 's1_speaker_0', 'Иван']);
+    expect(s.messages.map((x) => x.speaker)).toEqual(['s1_speaker_0', 's1_speaker_0', 'Иван']);
+    expect(s.turns.map((x) => x.speaker)).toEqual(['s1_speaker_0', 's1_speaker_0']);
+    expect(s.segmentSpeakers).toEqual({ b: 's1_speaker_0' });
+    expect(s.speakerRoles).toEqual({ s1_speaker_0: 'opponent' });  // роль переехала: у цели своей не было
+    expect(s.speakerNames).toEqual({ s1_speaker_0: 'Пётр' });
+    expect(s.treeUnassigned).toEqual(['Иван']);
+  });
+
+  it('speaker_merged: роль и имя цели не перетираются, пустой и одинаковый ключ — без изменений', () => {
+    const st = useMeetingStore.getState();
+    st.setSpeakerRoles({ a: 'self', b: 'opponent' });
+    st.setSpeakerNames({ a: 'Анна', b: 'Борис' });
+    useMeetingStore.getState().mergeSpeaker('b', 'a');
+    expect(useMeetingStore.getState().speakerRoles).toEqual({ a: 'self' });
+    expect(useMeetingStore.getState().speakerNames).toEqual({ a: 'Анна' });
+
+    const before = useMeetingStore.getState();
+    useMeetingStore.getState().mergeSpeaker('', 'a');
+    useMeetingStore.getState().mergeSpeaker('a', 'a');
+    expect(useMeetingStore.getState().speakerRoles).toBe(before.speakerRoles);
+  });
+
   it('addSuggestion обновляет индекс, статистику и время', () => {
     useMeetingStore.getState().addSuggestion({ id: 's1' } as unknown as Suggestion);
     const s = useMeetingStore.getState();

@@ -193,6 +193,10 @@ class SessionManager:
         self.current_speaker: Optional[str] = None
         self.speaker_roles: Dict[str, str] = {}  # speaker_label → side
         self.speaker_names: Dict[str, str] = {}  # speaker_label → имя (display_name)
+        # «Объединить с…»: ключ говорящего → ключ, в который его слили. Диаризация продолжает
+        # присылать старую метку — новые реплики сразу получают целевой ключ. Только в памяти
+        # (комната пересоздаётся при переподключении; уже сохранённые реплики перемечены в БД).
+        self._speaker_aliases: Dict[str, str] = {}
         # Этап 8: segment-level коррекции диаризации (segment_id → {side, corrected_speaker_label})
         self.speaker_segment_corrections: Dict[str, dict] = {}
         # Этап 6: structured speaker↔audio link (speaker_label → source_id / channel_label).
@@ -873,6 +877,9 @@ class SessionManager:
             segment.speaker_label = self.speaker_mapping[segment.speaker_id]
         elif self.current_speaker:
             segment.speaker_label = self.current_speaker
+        merged_into = self._speaker_aliases.get(segment.speaker_label or segment.speaker_id)
+        if merged_into:  # этого говорящего уже объединили с другим
+            segment.speaker_label = merged_into
 
         # Этап 9.8: speech-time метки (для атрибуции эпох) — момент речи, не прихода события
         segment.assign_speech_timestamps(self.listening_started_server_ms)
@@ -937,7 +944,9 @@ class SessionManager:
         Продвигаем только автоматический ключ: speaker_label пуст при speaker_id=unknown_speaker
         либо сам был продвинут из диаризации (speakers_merged пересчитал метку). Ручные и батч-метки
         (любой иной speaker_label) не перетираем. speaker_id не меняется.
+        Метка, слитая пользователем («Объединить с…»), сразу заменяется целевой.
         """
+        label = self._speaker_aliases.get(label, label)
         segment.diarized_speaker = label
         was_from_diarization = segment.speaker_label_from_diarization
         promotable = was_from_diarization or (
@@ -971,6 +980,46 @@ class SessionManager:
             self._meeting_memory.ingest_turn(turn)  # новые (отрезанные) ходы память ещё не видела
             if self._ws_send:
                 asyncio.create_task(self._send_turn_update(turn))
+
+    def resolve_speaker_alias(self, label: str) -> str:
+        return self._speaker_aliases.get(label, label)
+
+    def merge_speaker(self, from_label: str, to_label: str) -> Optional[str]:
+        """Пользователь: «from — тот же человек, что to». Возвращает итоговый ключ или None (отклонено).
+
+        Реплики и ходы с ключом from получают ключ to, роль/имя переезжают на to (если у to
+        своих нет), from запоминается как псевдоним to — новые реплики с этой меткой диаризации
+        сразу ложатся на to. Для unknown_speaker псевдоним не заводится (им коммитятся ВСЕ
+        новые реплики до прихода метки), а целью он быть не может.
+        """
+        src = (from_label or "").strip()
+        dst = self.resolve_speaker_alias((to_label or "").strip())
+        if not src or not dst or src == dst or dst == UNKNOWN_SPEAKER:
+            return None
+        if src != UNKNOWN_SPEAKER:
+            for key, target in self._speaker_aliases.items():
+                if target == src:
+                    self._speaker_aliases[key] = dst
+            self._speaker_aliases[src] = dst
+
+        for seg in self._committed_segments:
+            if (seg.speaker_label or seg.speaker_id) != src:
+                continue
+            seg.speaker_label = dst
+            if seg.diarized_speaker == src:
+                seg.diarized_speaker = dst  # клиент не должен вернуть старый ключ из diarized_speaker
+
+        if src in self.speaker_roles and dst not in self.speaker_roles:
+            self.speaker_roles[dst] = self.speaker_roles[src]
+        self.speaker_roles.pop(src, None)
+        if src in self.speaker_names and dst not in self.speaker_names:
+            self.speaker_names[dst] = self.speaker_names[src]
+        self.speaker_names.pop(src, None)
+
+        for turn in self._turn_assembler.relabel_speaker(src, dst):
+            if self._ws_send:
+                asyncio.create_task(self._send_turn_update(turn))
+        return dst
 
     def _inherit_speaker_meta(self, old: str, new: str) -> None:
         """Роль и имя старого ключа — новому, если у нового своих нет (не перетираем)."""

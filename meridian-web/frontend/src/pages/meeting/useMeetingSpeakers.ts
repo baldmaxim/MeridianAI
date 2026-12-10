@@ -141,6 +141,19 @@ export const useMeetingSpeakers = (
     }
   }, [sendJSON]);
 
+  // «Объединить с…»: один человек получил несколько ключей диаризации. Только по WS; ключи в
+  // транскрипте меняются по ответу сервера (speaker_merged), без optimistic.
+  const handleMergeSpeaker = useCallback((from: string, to: string) => {
+    const fromLabel = from.trim();
+    const toLabel = to.trim();
+    if (!fromLabel || !toLabel || fromLabel === toLabel) return;
+    if (!useMeetingStore.getState().isConnected) {
+      useMeetingStore.getState().setError('Нет соединения — объединить спикеров не удалось');
+      return;
+    }
+    sendJSON({ type: 'merge_speaker', from_label: fromLabel, to_label: toLabel });
+  }, [sendJSON]);
+
   // Число спикеров диаризации — per-meeting. Optimistic + WS (бэкенд персистит на встречу
   // и при активной записи перезапускает Speechmatics с новым значением).
   const handleMaxSpeakersChange = useCallback((n: number) => {
@@ -154,6 +167,7 @@ export const useMeetingSpeakers = (
     handleCorrectSegment,
     handleSetSpeakerSide,
     handleSetSpeakerName,
+    handleMergeSpeaker,
     handleMaxSpeakersChange,
   };
 };

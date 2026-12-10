@@ -22,6 +22,8 @@ export interface ITranscriptSlice {
   segmentSpeakers: Record<string, string>;
   setSegmentTranslation: (segmentId: string, text: string) => void;
   setSegmentSpeaker: (segmentId: string, speaker: string) => void;
+  // «Объединить с…»: ключ говорящего from заменяется на to во всём транскрипте и метаданных
+  mergeSpeaker: (from: string, to: string) => void;
 
   // Turns (server-assembled utterances)
   turns: TurnWire[];

@@ -42,6 +42,7 @@ export const NegotiationsTab: FC<INegotiationsTabProps> = ({
   const speakersProps = {
     onSetSpeakerSide: speakers.handleSetSpeakerSide,
     onSetSpeakerName: speakers.handleSetSpeakerName,
+    onMergeSpeaker: speakers.handleMergeSpeaker,
     onSetMaxSpeakers: canSendAudio && canSetMaxSpeakers ? speakers.handleMaxSpeakersChange : undefined,
   };
   const panel = useResizableWidth({

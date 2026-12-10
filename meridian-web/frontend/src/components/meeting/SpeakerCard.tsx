@@ -30,11 +30,17 @@ interface ISpeakerCardProps {
   onSetName: (label: string, name: string) => void;
   onSetSide: (label: string, side: PublicSpeakerSide | '') => void;
   onSetRole: (label: string, role: FunctionalRole) => void;
+  /** Другие спикеры, с которыми можно объединить этого. Нет или пусто — действие не показывается. */
+  mergeTargets?: string[];
+  /** Имена спикеров для подписей в списке объединения. */
+  speakerNames?: Record<string, string>;
+  onMerge?: (from: string, to: string) => void;
 }
 
 /** Строка-карточка спикера: имя + метка, сторона, роль — без вложенных раскрывающихся блоков. */
 export const SpeakerCard: FC<ISpeakerCardProps> = ({
   label, name, side, role, canEdit, placeholder, roleEnabled, onSetName, onSetSide, onSetRole,
+  mergeTargets, speakerNames, onMerge,
 }) => {
   const humanLabel = formatSpeakerKey(label);
   const shownName = name || humanLabel;
@@ -78,6 +84,17 @@ export const SpeakerCard: FC<ISpeakerCardProps> = ({
           triggerClassName={styles.roleSelect}
         />
       </div>
+      {canEdit && onMerge && mergeTargets && mergeTargets.length > 0 && (
+        <Select
+          value=""
+          onChange={(to) => onMerge(label, to)}
+          options={mergeTargets.map((l) => ({ value: l, label: formatSpeakerKey(l, speakerNames) }))}
+          placeholder="Объединить с…"
+          ariaLabel={`Объединить с другим спикером: ${shownName}`}
+          className={styles.mergeWrap}
+          triggerClassName={styles.mergeSelect}
+        />
+      )}
     </div>
   );
 };

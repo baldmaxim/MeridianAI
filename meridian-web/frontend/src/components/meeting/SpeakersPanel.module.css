@@ -296,12 +296,29 @@
   font-family: 'Inter', sans-serif;
 }
 
+.mergeWrap {
+  width: 100%;
+  min-width: 0;
+}
+
+.mergeSelect {
+  min-height: 34px;
+  padding: 4px 8px;
+  background: transparent;
+  border: 1px dashed var(--border-default);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-family: 'Inter', sans-serif;
+}
+
 /* Телефон / bottom sheet: тап-цели ≥44px */
 @media (max-width: 768px) {
   .head,
   .hideBtn,
   .countSelect,
   .nameInput,
+  .mergeSelect,
   .roleSelect {
     min-height: 44px;
   }
@@ -335,7 +352,7 @@
   .card { gap: 4px; padding: 5px 6px; }
   .nameInput { min-height: 28px; height: 28px; padding: 2px 6px; font-size: 13px; }
   .segBtn { min-height: 26px; padding: 0 7px; }
-  .countSelect, .hideBtn, .roleSelect { min-height: 28px; }
+  .countSelect, .hideBtn, .roleSelect, .mergeSelect { min-height: 28px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

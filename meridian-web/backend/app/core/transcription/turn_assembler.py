@@ -155,6 +155,27 @@ class TurnAssembler:
                 self._open = turns[-1]
         return turns
 
+    def relabel_speaker(self, old: str, new: str) -> List[UtteranceTurn]:
+        """Объединение говорящих: переименовать old → new во всех ходах (и в их составе).
+
+        Ходы остаются теми же (turn_id, границы, открытый ход) — в отличие от relabel_segment
+        ничего не режем и не склеиваем. Возвращает изменённые ходы (по каждому нужен turn_update).
+        """
+        if not old or not new or old == new:
+            return []
+        changed: List[UtteranceTurn] = []
+        for turn in self._turns:
+            hit = turn.speaker == old
+            for part in turn.parts:
+                if part.speaker == old:
+                    part.speaker = new
+                    hit = True
+            if turn.speaker == old:
+                turn.speaker = new
+            if hit:
+                changed.append(turn)
+        return changed
+
     def rebuild(
         self,
         items: List[Tuple[str, str, float, float, datetime]],

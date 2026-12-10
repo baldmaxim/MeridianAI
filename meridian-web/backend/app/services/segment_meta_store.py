@@ -8,7 +8,7 @@ import asyncio
 import logging
 from typing import Any, Callable, Optional
 
-from sqlalchemy import update
+from sqlalchemy import and_, or_, update
 
 from ..models.meeting import TranscriptSegmentRecord
 
@@ -93,3 +93,34 @@ class SegmentMetaSync:
             except Exception as e:
                 logger.warning("[room %s] обновление языка/перевода реплик не записано: %s",
                                self._meeting_id, type(e).__name__)
+
+    async def relabel_speaker(self, session_factory: Callable, old: str, new: str) -> bool:
+        """Объединение говорящих: у сохранённых реплик ключ old → new. Ошибка — в лог, False.
+
+        Под тем же замком, что и flush: уже начатая запись не вернёт старую метку.
+        Ключ реплики — speaker_label, а при пустой метке — speaker_id.
+        """
+        async with self._lock:
+            try:
+                async with session_factory() as db:
+                    await db.execute(
+                        update(TranscriptSegmentRecord)
+                        .where(
+                            TranscriptSegmentRecord.session_id == self._meeting_id,
+                            or_(
+                                TranscriptSegmentRecord.speaker_label == old,
+                                and_(
+                                    or_(TranscriptSegmentRecord.speaker_label.is_(None),
+                                        TranscriptSegmentRecord.speaker_label == ""),
+                                    TranscriptSegmentRecord.speaker_id == old,
+                                ),
+                            ),
+                        )
+                        .values(speaker_label=new[:SPEAKER_LABEL_MAX])
+                    )
+                    await db.commit()
+                return True
+            except Exception as e:
+                logger.warning("[room %s] объединение говорящих в БД не записано: %s",
+                               self._meeting_id, type(e).__name__)
+                return False

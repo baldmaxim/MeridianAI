@@ -80,6 +80,10 @@ export function useWebSocket(onMeetingClosed?: (reason?: string) => void) {
         s.setSegmentSpeaker(data.segment_id, data.speaker);
         break;
 
+      case 'speaker_merged':
+        s.mergeSpeaker(data.from_label, data.to_label);
+        break;
+
       case 'batch_finalized':
         s.replaceBatchSegments(data.segments);
         break;

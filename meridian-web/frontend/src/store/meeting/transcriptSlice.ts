@@ -28,6 +28,27 @@ export const createTranscriptSlice: StateCreator<IMeetingStore, [], [], ITranscr
       messages: s.messages.map((m) =>
         m.id === segmentId && canPromoteSpeaker(m.speaker) ? { ...m, speaker } : m),
     })),
+  mergeSpeaker: (from, to) =>
+    set((s) => {
+      if (!from || !to || from === to) return {};
+      const swap = (speaker: string): string => (speaker === from ? to : speaker);
+      const speakerRoles = { ...s.speakerRoles };
+      if (from in speakerRoles && !(to in speakerRoles)) speakerRoles[to] = speakerRoles[from];
+      delete speakerRoles[from];
+      const speakerNames = { ...s.speakerNames };
+      if (from in speakerNames && !(to in speakerNames)) speakerNames[to] = speakerNames[from];
+      delete speakerNames[from];
+      return {
+        committedSegments: s.committedSegments.map((seg) => (seg.speaker === from ? { ...seg, speaker: to } : seg)),
+        messages: s.messages.map((m) => (m.speaker === from ? { ...m, speaker: to } : m)),
+        turns: s.turns.map((t) => (t.speaker === from ? { ...t, speaker: to } : t)),
+        segmentSpeakers: Object.fromEntries(
+          Object.entries(s.segmentSpeakers).map(([id, speaker]) => [id, swap(speaker)])),
+        treeUnassigned: s.treeUnassigned.filter((name) => name !== from),
+        speakerRoles,
+        speakerNames,
+      };
+    }),
   addCommittedSegment: (seg) =>
     set((s) => ({
       committedSegments: [...s.committedSegments, seg],

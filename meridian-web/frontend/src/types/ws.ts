@@ -10,6 +10,7 @@ export type WSMessageFromServer =
   | { type: 'committed_transcript'; segment_id: string; segment_key: string; speaker: string; text: string; words: TranscriptWord[]; start_time: number; end_time: number; confidence: number | null; timestamp: string; server_ts_ms: number; speech_start_ms: number | null; speech_end_ms: number | null; language?: string | null; diarized_speaker?: string | null }
   | { type: 'segment_translation'; segment_id: string; text: string }
   | { type: 'segment_speaker'; segment_id: string; speaker: string }
+  | { type: 'speaker_merged'; from_label: string; to_label: string }
   | { type: 'batch_finalized'; segments: CommittedSegmentWire[] }
   | { type: 'suggestion'; text: string; is_auto: boolean; suggestion_type?: SuggestionType; trigger?: string; confidence?: number; context_info?: string; cards?: SuggestionCard[]; degraded?: boolean; source_mode?: string; raw_text?: string | null }
   | { type: 'strengthen_summary'; cards: SuggestionCard[] }
@@ -88,6 +89,7 @@ export type WSMessageToServer =
   | { type: 'change_settings'; stt_provider?: string; llm_model?: string; temperature?: number; diarization?: boolean; diarization_max_speakers?: number; silence_filter?: boolean }
   | { type: 'save_to_history'; meeting_name?: string }
   | { type: 'set_speaker_role'; name: string; side: PublicSpeakerSide | ''; display_name?: string }
+  | { type: 'merge_speaker'; from_label: string; to_label: string }
   // Очная встреча: держат кнопку, пока говорит наша сторона (калибровка сторон голосов)
   | { type: 'self_hold'; holding: boolean; client_ts_ms: number }
   | { type: 'audio_level'; rms: number; peak?: number; vad?: boolean; seq?: number; client_ts_ms?: number }

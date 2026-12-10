@@ -1248,6 +1248,8 @@ class MeetingRoom:
                 )
                 await self.broadcast(self._speaker_roles_payload())
                 await self._schedule_multi_channel_reconciliation(reason="role")
+        elif t == "merge_speaker":
+            await self._merge_speaker(connection_id, message)
         elif t == "update_meeting_context":
             await self._update_context(message)
         elif t == "audio_capture_metadata":
@@ -1684,6 +1686,34 @@ class MeetingRoom:
             "roles": self.session.speaker_roles,
             "names": self.session.speaker_names,
         }
+
+    async def _merge_speaker(self, connection_id: str, message: dict) -> None:
+        """«Объединить с…»: один человек получил несколько ключей диаризации — слить в один.
+
+        Память (реплики, ходы, роли, псевдоним для будущих реплик) → БД (реплики, роли) →
+        рассылка speaker_merged + актуальные роли/имена. Невалидный ввод молча игнорируется.
+        """
+        src, dst = message.get("from_label"), message.get("to_label")
+        if not isinstance(src, str) or not isinstance(dst, str):
+            return
+        src = src.strip()
+        # пустое, равное и unknown_speaker-цель отклоняет сам session
+        target = self.session.merge_speaker(src, dst)
+        if target is None:
+            return
+        self._online_side_voter.forget(src)
+        await self._meta_sync.relabel_speaker(async_session, src, target)
+        conn = self.connections.get(connection_id)
+        user_id = conn.user_id if conn else None
+        name = self.session.speaker_names.get(target)
+        await self._persist_speaker_role(
+            target, self.session.speaker_roles.get(target) or "", user_id,
+            display_name=name, set_display_name=bool(name),
+        )
+        # строка роли/имени старого ключа больше не нужна
+        await self._persist_speaker_role(src, "", user_id, display_name="", set_display_name=True)
+        await self.broadcast({"type": "speaker_merged", "from_label": src, "to_label": target})
+        await self.broadcast(self._speaker_roles_payload())
 
     async def _persist_speaker_role(
         self, speaker_label: str, side: str, user_id: int | None,
