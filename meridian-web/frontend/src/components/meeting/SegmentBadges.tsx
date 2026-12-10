@@ -20,8 +20,12 @@ export const SegmentBadges: FC<ISegmentBadgesProps> = ({ segmentIds }) => {
       .map((seg) => foreignLanguageBadge(seg.language))
       .filter((code): code is string => code !== null),
   );
+  // Если ключ реплики уже стал меткой диаризации, подпись хода её и так показывает — бейдж не нужен.
+  const keyById = new Map(committedSegments.map((seg) => [seg.segment_id, seg.speaker]));
   const speakers = uniqueInOrder(
-    segmentIds.map((id) => segmentSpeakers[id]).filter((label): label is string => !!label),
+    segmentIds
+      .filter((id) => segmentSpeakers[id] && segmentSpeakers[id] !== keyById.get(id))
+      .map((id) => segmentSpeakers[id]),
   );
 
   return (

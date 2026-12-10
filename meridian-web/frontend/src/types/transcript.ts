@@ -30,6 +30,7 @@ export interface CommittedSegmentWire {
   timestamp: string;
   server_ts_ms: number;      // абсолютный server timeline (epoch ms)
   language?: string | null;  // ISO-код языка реплики (ElevenLabs); null/нет — не определён
+  diarized_speaker?: string | null;  // метка диаризации («s1_speaker_0»), если уже известна (реплей)
 }
 
 // Этап 9.1: качество синхронизации часов устройства с backend.

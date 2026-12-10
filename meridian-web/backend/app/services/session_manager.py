@@ -268,6 +268,7 @@ class SessionManager:
         self._committed_hook: Optional[Callable] = None
         # язык/перевод/метка говорящего реплики изменились (поздние события) → запись в БД
         self._segment_meta_hook: Optional[Callable] = None
+        self._speaker_meta_hook: Optional[Callable] = None
 
         # Этап 4: провайдер контекста документов встречи (DB-backed), async(meeting_id, query)->str
         self._doc_context_provider: Optional[Callable] = None
@@ -309,6 +310,10 @@ class SessionManager:
             self._segment_meta_hook(segment)
         except Exception as e:
             logger.warning("segment_meta_hook: %s", type(e).__name__)
+
+    def set_speaker_meta_hook(self, hook: Callable):
+        """Колбэк sync(label): метке досталась роль/имя от слитого голоса — сохранить и разослать."""
+        self._speaker_meta_hook = hook
 
     def set_committed_hook(self, hook: Callable):
         """Conversation Tree: колбэк на committed-сегмент, async(segment, role)."""
@@ -906,10 +911,25 @@ class SessionManager:
     def _on_segment_speaker(self, segment: CommittedSegment, label: str):
         """Диаризация ElevenLabs: метка говорящего у уже выданной реплики.
 
-        Только метка для UI: speaker_id/speaker_label (роли, коррекции, ход, сторона мы/оппонент
-        по уровням источников) не меняются.
+        Метка пишется в diarized_speaker и уходит клиенту (segment_speaker). Кроме того она
+        продвигается в speaker_label — на нём держатся роли, имена, коррекции, ход и LLM-контекст.
+        Продвигаем только автоматический ключ: speaker_label пуст при speaker_id=unknown_speaker
+        либо сам был продвинут из диаризации (speakers_merged пересчитал метку). Ручные и батч-метки
+        (любой иной speaker_label) не перетираем. speaker_id не меняется.
         """
         segment.diarized_speaker = label
+        was_from_diarization = segment.speaker_label_from_diarization
+        promotable = was_from_diarization or (
+            not segment.speaker_label and segment.speaker_id == UNKNOWN_SPEAKER)
+        promoted = promotable and segment.speaker_label != label
+        side_before: Optional[str] = None
+        if promoted:
+            old_key = segment.speaker_label or segment.speaker_id
+            _, side_before = self._resolve_segment(segment)
+            segment.speaker_label = label
+            segment.speaker_label_from_diarization = True
+            if was_from_diarization:  # слияние голосов: роль/имя старого ключа переезжают на новый
+                self._inherit_speaker_meta(old_key, label)
         self._notify_segment_meta(segment)
         if self._ws_send:
             asyncio.create_task(self._send_json({
@@ -917,6 +937,38 @@ class SessionManager:
                 "segment_id": segment.segment_id,
                 "speaker": label,
             }))
+        if promoted:
+            self._relabel_turns(segment, label)
+            _, side_after = self._resolve_segment(segment)
+            # при коммите роль реплики была неизвестна: подсказку проверяем заново (если ещё не в буфере)
+            if side_after != side_before and not any(s is segment for s in self._hint_buffer):
+                self._schedule_hint_check(segment)
+
+    def _relabel_turns(self, segment: CommittedSegment, label: str) -> None:
+        """Ход уже выдан с прежним ключом: поправить speaker и разослать turn_update."""
+        for turn in self._turn_assembler.relabel_segment(segment.segment_id, label):
+            self._meeting_memory.ingest_turn(turn)  # новые (отрезанные) ходы память ещё не видела
+            if self._ws_send:
+                asyncio.create_task(self._send_turn_update(turn))
+
+    def _inherit_speaker_meta(self, old: str, new: str) -> None:
+        """Роль и имя старого ключа — новому, если у нового своих нет (не перетираем)."""
+        if old == new:
+            return
+        changed = False
+        role = self.speaker_roles.get(old)
+        if role and new not in self.speaker_roles:
+            self.set_speaker_role(new, role)
+            changed = True
+        name = self.speaker_names.get(old)
+        if name and new not in self.speaker_names:
+            self.set_speaker_name(new, name)
+            changed = True
+        if changed and self._speaker_meta_hook:
+            try:
+                self._speaker_meta_hook(new)
+            except Exception as e:
+                logger.warning("speaker_meta_hook: %s", type(e).__name__)
 
     def _on_stt_error(self, error_type: str, error_msg: str):
         """Handle STT error events."""

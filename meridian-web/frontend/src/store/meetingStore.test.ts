@@ -55,6 +55,22 @@ describe('meetingStore', () => {
     expect(useMeetingStore.getState().segmentSpeakers).toEqual({});
   });
 
+  it('segment_speaker меняет unknown_speaker и метку диаризации, ручное не трогает', () => {
+    const st = useMeetingStore.getState();
+    for (const [id, speaker] of [['a', 'unknown_speaker'], ['b', 's1_speaker_0'], ['c', 'Иван']]) {
+      st.addCommittedSegment({ segment_id: id, speaker, text: 'x', timestamp: '10:00' } as CommittedSegmentWire);
+    }
+    const before = useMeetingStore.getState().committedSegments;
+    st.setSegmentSpeaker('a', 's1_speaker_2');
+    st.setSegmentSpeaker('b', 's1_speaker_1');
+    st.setSegmentSpeaker('c', 's1_speaker_0');
+    const s = useMeetingStore.getState();
+    expect(s.committedSegments.map((x) => x.speaker)).toEqual(['s1_speaker_2', 's1_speaker_1', 'Иван']);
+    expect(s.messages.map((x) => x.speaker)).toEqual(['s1_speaker_2', 's1_speaker_1', 'Иван']);
+    expect(s.segmentSpeakers).toEqual({ a: 's1_speaker_2', b: 's1_speaker_1', c: 's1_speaker_0' });
+    expect(before[0].speaker).toBe('unknown_speaker');
+  });
+
   it('addSuggestion обновляет индекс, статистику и время', () => {
     useMeetingStore.getState().addSuggestion({ id: 's1' } as unknown as Suggestion);
     const s = useMeetingStore.getState();

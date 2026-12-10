@@ -5,6 +5,7 @@
 """
 
 import logging
+import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import Any, Optional
@@ -197,7 +198,8 @@ class _TrackedSegment:
 
 
 def _norm(text: str) -> str:
-    return " ".join((text or "").split())
+    # Ключ сверки текста: без регистра и пунктуации — diarized и committed могут расходиться в знаках
+    return " ".join(re.findall(r"\w+", (text or "").lower()))
 
 
 class DiarizationTracker:
@@ -259,25 +261,24 @@ class DiarizationTracker:
             return None
         return f"s{self.session_no}_{resolved.most_common(1)[0][0]}"
 
-    def _find(self, index: object, text: str) -> Optional[_TrackedSegment]:
-        # Дока: сопоставлять по segment_index, а не по тексту — текст лишь запасной путь
-        item = self._by_index.get(index) if isinstance(index, int) else None
-        if item is not None:
-            return item
+    def _find(self, index: object, text: str) -> tuple[Optional[_TrackedSegment], str]:
+        """Сегмент для diarized и способ совпадения: index | text | index_text_mismatch | none."""
+        by_index = self._by_index.get(index) if isinstance(index, int) else None
+        # Дока: сопоставлять по segment_index; но индекс может разойтись со счётом ElevenLabs,
+        # поэтому текст сверяем — лучше без метки, чем с чужой
+        if by_index is not None and (not text or by_index.text == text):
+            return by_index, "index"
         for candidate in reversed(self._by_index.values()):
             if candidate.text == text and not candidate.diarized:
-                return candidate
-        return None
+                return candidate, "text"
+        if by_index is not None:
+            return None, "index_text_mismatch"
+        return None, "none"
 
     def on_diarized(self, data: dict) -> Optional[tuple[Any, str]]:
         """Вернуть (сегмент, метка), если метка определена и изменилась."""
         text = _norm(data.get("text", ""))
         index = data.get("segment_index")
-        item = self._find(index, text)
-        if item is None:
-            if isinstance(index, int) and index not in self._by_index and len(self._pending) < 50:
-                self._pending[index] = data  # diarized пришёл раньше своего committed
-            return None
         words = data.get("words") or []
         counts = Counter(
             w["speaker_id"] for w in words
@@ -285,9 +286,19 @@ class DiarizationTracker:
         )
         if not counts:
             counts = Counter(w["speaker_id"] for w in words if isinstance(w, dict) and w.get("speaker_id"))
+        item, match = self._find(index, text)
+        if item is None:
+            if match == "none" and isinstance(index, int) and len(self._pending) < 50:
+                self._pending[index] = data  # diarized пришёл раньше своего committed
+                match = "pending"
+            logger.info("[Diar] idx=%s match=%s words=%d speakers=%s label=%s",
+                        index, match, sum(counts.values()), dict(counts), None)
+            return None
         item.speakers = counts
         item.diarized = True
         label = self._label(item)
+        logger.info("[Diar] idx=%s match=%s words=%d speakers=%s label=%s",
+                    index, match, sum(counts.values()), dict(counts), label)
         if label is None or label == item.label:
             return None
         item.label = label

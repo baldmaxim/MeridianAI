@@ -1,7 +1,12 @@
 import type { StateCreator } from 'zustand';
 import type { IMeetingStore, ITranscriptSlice } from './types';
+import { isDiarizedLabel } from '../../lib/segmentMeta';
+import { UNKNOWN_SPEAKER } from '../../lib/speakerLabel';
 
 let messageCounter = 0;
+
+const canPromoteSpeaker = (current: string): boolean =>
+  current === UNKNOWN_SPEAKER || isDiarizedLabel(current);
 
 export const createTranscriptSlice: StateCreator<IMeetingStore, [], [], ITranscriptSlice> = (set) => ({
   messages: [],
@@ -15,7 +20,14 @@ export const createTranscriptSlice: StateCreator<IMeetingStore, [], [], ITranscr
   setSegmentTranslation: (segmentId, text) =>
     set((s) => ({ segmentTranslations: { ...s.segmentTranslations, [segmentId]: text } })),
   setSegmentSpeaker: (segmentId, speaker) =>
-    set((s) => ({ segmentSpeakers: { ...s.segmentSpeakers, [segmentId]: speaker } })),
+    set((s) => ({
+      segmentSpeakers: { ...s.segmentSpeakers, [segmentId]: speaker },
+      // Метка диаризации становится ключом реплики, только если ключ ещё «не определён» или сам был меткой.
+      committedSegments: s.committedSegments.map((seg) =>
+        seg.segment_id === segmentId && canPromoteSpeaker(seg.speaker) ? { ...seg, speaker } : seg),
+      messages: s.messages.map((m) =>
+        m.id === segmentId && canPromoteSpeaker(m.speaker) ? { ...m, speaker } : m),
+    })),
   addCommittedSegment: (seg) =>
     set((s) => ({
       committedSegments: [...s.committedSegments, seg],
@@ -57,7 +69,10 @@ export const createTranscriptSlice: StateCreator<IMeetingStore, [], [], ITranscr
         updated[idx] = turn;
         return { turns: updated };
       }
-      return { turns: [...s.turns, turn] };
+      // Новый ход (в т.ч. отрезанный по метке диаризации) — по времени начала, а не в конец
+      const at = s.turns.findIndex((t) => t.start_time > turn.start_time);
+      if (at < 0) return { turns: [...s.turns, turn] };
+      return { turns: [...s.turns.slice(0, at), turn, ...s.turns.slice(at)] };
     }),
   resetTurns: () => set({ turns: [] }),
 });

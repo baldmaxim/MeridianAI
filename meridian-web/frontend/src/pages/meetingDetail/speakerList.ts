@@ -1,5 +1,7 @@
 import type { TranscriptSegmentRecord } from '../../types';
-import { formatDiarizedSpeaker } from '../../lib/segmentMeta';
+import { humanSpeakerLabel } from '../../lib/speakerLabel';
+
+export { humanSpeakerLabel };
 
 export interface IMeetingSpeaker {
   /** Сырая метка из транскрипта — ключ ролей на сервере. */
@@ -9,19 +11,9 @@ export interface IMeetingSpeaker {
   sample: string;
 }
 
-const DIARIZED_RE = /^s\d+_speaker_\d+$/i;
-const SPEAKER_NUM_RE = /^(?:speaker[_\s-]*)+(\d+)$/i;
 const SAMPLE_MIN = 60;
 const SAMPLE_MAX = 200;
 const SAMPLE_CUT = 140;
-
-/** «Speaker_speaker_0» → «Спикер 1», «s2_speaker_1» → «Спикер 2 (сессия 2)»; прочие метки (имена) — как есть. */
-export const humanSpeakerLabel = (label: string): string => {
-  const raw = label.trim();
-  if (DIARIZED_RE.test(raw)) return formatDiarizedSpeaker(raw);
-  const m = SPEAKER_NUM_RE.exec(raw);
-  return m ? `Спикер ${Number(m[1]) + 1}` : label;
-};
 
 export const segmentSpeakerKey = (seg: TranscriptSegmentRecord): string => seg.speaker_label || seg.speaker_id;
 

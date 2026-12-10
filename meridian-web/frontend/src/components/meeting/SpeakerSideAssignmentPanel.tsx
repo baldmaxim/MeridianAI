@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useMeetingStore } from '../../store/meetingStore';
 import type { PublicSpeakerSide } from '../../types';
 import { toPublicSpeakerSide, speakerSideLabel, speakerSideColor } from '../../lib/speakerSides';
+import { formatSpeakerKey } from '../../lib/speakerLabel';
 import { Select } from '../common';
 import { SpeakerNameInput } from './SpeakerNameInput';
 import styles from './SpeakerSideAssignmentPanel.module.css';
@@ -92,13 +93,15 @@ export function SpeakerSideAssignmentPanel({ canEdit = true, compact, onSetSpeak
                   {canName ? (
                     <SpeakerNameInput
                       value={speakerNames[name] || ''}
-                      placeholder={name}
+                      placeholder={formatSpeakerKey(name)}
                       onCommit={(v) => onSetSpeakerName!(name, v)}
                     />
                   ) : (
-                    <span className={styles.name} title={name}>{speakerNames[name] || name}</span>
+                    <span className={styles.name} title={name}>{formatSpeakerKey(name, speakerNames)}</span>
                   )}
-                  <span className={styles.rawLabel} title="Метка распознавания">{name}</span>
+                  {speakerNames[name] && (
+                    <span className={styles.rawLabel} title={`Метка распознавания: ${name}`}>{formatSpeakerKey(name)}</span>
+                  )}
                 </div>
                 {canEdit ? (
                   <div className={styles.btns}>

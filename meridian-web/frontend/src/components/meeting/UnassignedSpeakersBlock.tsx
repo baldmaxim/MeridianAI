@@ -5,6 +5,7 @@ import { getConversationTree } from '../../api/conversationTree';
 import { putSpeakerRole } from '../../api/speakerRoles';
 import type { PublicSpeakerSide } from '../../types';
 import { toPublicSpeakerSide } from '../../lib/speakerSides';
+import { formatSpeakerKey } from '../../lib/speakerLabel';
 import { RebuildTreeButton } from './RebuildTreeButton';
 import styles from './ConversationTreePanel.module.css';
 
@@ -22,6 +23,7 @@ export const UnassignedSpeakersBlock: FC<IUnassignedSpeakersBlockProps> = ({ mee
   const treeUnassigned = useMeetingStore((s) => s.treeUnassigned);
   const turns = useMeetingStore((s) => s.turns);
   const speakerRoles = useMeetingStore((s) => s.speakerRoles);
+  const speakerNames = useMeetingStore((s) => s.speakerNames);
   const setSpeakerRoles = useMeetingStore((s) => s.setSpeakerRoles);
   const setTree = useMeetingStore((s) => s.setConversationTree);
   const treeVersion = useMeetingStore((s) => s.treeVersion);
@@ -58,7 +60,7 @@ export const UnassignedSpeakersBlock: FC<IUnassignedSpeakersBlockProps> = ({ mee
       <div className={styles.unassignedHint}>Выберите, кто относится к нам, а кто к другой стороне.</div>
       {names.map((name) => (
         <div key={name} className={styles.unassignedRow}>
-          <span className={styles.unassignedName}>{name}</span>
+          <span className={styles.unassignedName} title={name}>{formatSpeakerKey(name, speakerNames)}</span>
           <div className={styles.sideBtns}>
             {SIDE_CHOICES.map((c) => (
               <button key={c.side} className={styles.sideBtn} disabled={busy === name}

@@ -14,10 +14,12 @@ from ..models.meeting import TranscriptSegmentRecord
 
 logger = logging.getLogger("meridian.segment_meta")
 
-MetaTuple = tuple[Optional[str], Optional[str], Optional[str]]
-_EMPTY: MetaTuple = (None, None, None)
+MetaTuple = tuple[Optional[str], Optional[str], Optional[str], Optional[str]]
+_EMPTY: MetaTuple = (None, None, None, None)
+META_COLUMNS = ("language", "translation", "diarized_speaker", "speaker_label")
 LANGUAGE_MAX = 16
 DIARIZED_SPEAKER_MAX = 64
+SPEAKER_LABEL_MAX = 100
 
 
 def _clean(value: Any, limit: Optional[int] = None) -> Optional[str]:
@@ -28,16 +30,22 @@ def _clean(value: Any, limit: Optional[int] = None) -> Optional[str]:
 
 
 def segment_meta(seg: Any) -> MetaTuple:
-    """(language, translation, diarized_speaker) сегмента; пусто → None, длина — по колонкам."""
+    """(language, translation, diarized_speaker, speaker_label) сегмента; пусто → None.
+
+    speaker_label — только если он продвинут из диаризации: ручные и батч-метки уже в строке БД,
+    их из памяти не переписываем.
+    """
+    promoted = getattr(seg, "speaker_label_from_diarization", False)
     return (
         _clean(getattr(seg, "language", None), LANGUAGE_MAX),
         _clean(getattr(seg, "translation", None)),
         _clean(getattr(seg, "diarized_speaker", None), DIARIZED_SPEAKER_MAX),
+        _clean(getattr(seg, "speaker_label", None), SPEAKER_LABEL_MAX) if promoted else None,
     )
 
 
 class SegmentMetaSync:
-    """Следит за тем, что из language/translation/diarized_speaker уже лежит в БД."""
+    """Следит за тем, что из language/translation/diarized_speaker/speaker_label уже лежит в БД."""
 
     def __init__(self, meeting_id: int) -> None:
         self._meeting_id = meeting_id
@@ -70,7 +78,7 @@ class SegmentMetaSync:
                         # None не затирает уже записанное (строки десктопа/реплея, поздний порядок событий)
                         values = {
                             name: value
-                            for name, value in zip(("language", "translation", "diarized_speaker"), meta)
+                            for name, value in zip(META_COLUMNS, meta)
                             if value is not None
                         }
                         await db.execute(

@@ -69,6 +69,7 @@ export function useWebSocket(onMeetingClosed?: (reason?: string) => void) {
           server_ts_ms: data.server_ts_ms,
           language: data.language ?? null,
         });
+        if (data.diarized_speaker) s.setSegmentSpeaker(data.segment_id, data.diarized_speaker);
         break;
 
       case 'segment_translation':

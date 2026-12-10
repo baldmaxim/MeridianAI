@@ -5,6 +5,7 @@ import { withAlpha } from '../../utils/cssVar';
 import type { PublicSpeakerSide, MultiChannelReconciliationEntry } from '../../types';
 import { nextPublicSpeakerSide, speakerSideBadge, speakerSideColor, speakerSideLabel } from '../../lib/speakerSides';
 import { resolveSegmentSide, resolveSegmentSpeaker, isSegmentCorrected, segmentKeyForMessage } from '../../lib/segmentCorrections';
+import { formatSpeakerKey } from '../../lib/speakerLabel';
 import { SegmentBadges } from './SegmentBadges';
 import { SegmentText } from './SegmentText';
 import styles from './ChatDisplay.module.css';
@@ -115,7 +116,7 @@ export function ChatDisplay({ onSetSpeakerRole, onCorrectSegment, onSetSegmentCo
                     onClick={() => cycleSpeakerRole(turn.speaker)}
                     title={onSetSpeakerRole ? 'Нажмите для смены стороны: Мы / Не мы' : undefined}
                   >
-                    {speakerNames[turn.speaker] || turn.speaker}
+                    {formatSpeakerKey(turn.speaker, speakerNames)}
                     {badge && (
                       <span className={styles.roleBadge} style={{ background: withAlpha(badgeColor, 15), color: badgeColor }}>{badge}</span>
                     )}
@@ -146,7 +147,7 @@ export function ChatDisplay({ onSetSpeakerRole, onCorrectSegment, onSetSegmentCo
                       onClick={onCorrectSegment ? () => onCorrectSegment(segKey, msg.speaker) : undefined}
                       title={onCorrectSegment ? 'Исправить сторону этой реплики: Мы / Не мы' : undefined}
                     >
-                      {effectiveSpeaker}
+                      {formatSpeakerKey(effectiveSpeaker)}
                       {badge && (
                         <span className={styles.roleBadge} style={{ background: withAlpha(badgeColor, 15), color: badgeColor }}>{badge}</span>
                       )}

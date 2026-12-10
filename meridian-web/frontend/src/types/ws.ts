@@ -7,7 +7,7 @@ import type { ConversationTopic, CutoverQualityInfo, PublicSpeakerSide, RoomPart
 // WebSocket message types
 export type WSMessageFromServer =
   | { type: 'transcript'; speaker: string; text: string; timestamp: string; is_partial: boolean }
-  | { type: 'committed_transcript'; segment_id: string; segment_key: string; speaker: string; text: string; words: TranscriptWord[]; start_time: number; end_time: number; confidence: number | null; timestamp: string; server_ts_ms: number; speech_start_ms: number | null; speech_end_ms: number | null; language?: string | null }
+  | { type: 'committed_transcript'; segment_id: string; segment_key: string; speaker: string; text: string; words: TranscriptWord[]; start_time: number; end_time: number; confidence: number | null; timestamp: string; server_ts_ms: number; speech_start_ms: number | null; speech_end_ms: number | null; language?: string | null; diarized_speaker?: string | null }
   | { type: 'segment_translation'; segment_id: string; text: string }
   | { type: 'segment_speaker'; segment_id: string; speaker: string }
   | { type: 'batch_finalized'; segments: CommittedSegmentWire[] }

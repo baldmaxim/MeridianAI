@@ -10,6 +10,9 @@ export const foreignLanguageBadge = (code: string | null | undefined): string | 
   return base.toUpperCase();
 };
 
+/** Метка диаризации вида «s1_speaker_0». */
+export const isDiarizedLabel = (label: string): boolean => DIARIZED_RE.test(label.trim());
+
 /** «s1_speaker_0» → «Спикер 1». В следующих сессиях ElevenLabs номера начинаются заново — добавляем номер сессии. */
 export const formatDiarizedSpeaker = (label: string): string => {
   const m = DIARIZED_RE.exec(label.trim());

@@ -102,9 +102,13 @@ class CommittedSegment:
     source_attribution: Optional[dict] = None
     # ISO-код языка реплики из ElevenLabs (language_code committed-сообщения); None — не определён.
     language: Optional[str] = None
-    # Метка говорящего из диаризации ElevenLabs («s1_speaker_0»): только для UI, в БД не пишется.
-    # НЕ speaker_id/speaker_label — на них держатся роли, коррекции и сторона мы/оппонент.
+    # Метка говорящего из диаризации ElevenLabs («s1_speaker_0») — как её отдал провайдер.
+    # В живой встрече она же продвигается в speaker_label (см. speaker_label_from_diarization),
+    # на котором держатся роли, имена, коррекции и сторона мы/оппонент.
     diarized_speaker: Optional[str] = None
+    # speaker_label выставлен из диаризации (а не вручную/батчем): такой ключ можно перезаписать,
+    # когда провайдер пересчитает метку (speakers_merged). Только в памяти, в wire не уходит.
+    speaker_label_from_diarization: bool = False
     # Перевод иноязычной реплики на русский (живая встреча, в БД не пишется — нет колонки).
     translation: Optional[str] = None
 

@@ -164,6 +164,7 @@ class MeetingRoom:
         self._meta_sync = SegmentMetaSync(meeting_id)
         self._meta_tasks: set[asyncio.Task] = set()
         self.session.set_segment_meta_hook(self._schedule_meta_flush)
+        self.session.set_speaker_meta_hook(self._schedule_speaker_meta_persist)
         # Conversation Tree (дерево общения)
         self._tree_enabled = True
         self._tree_version = 0
@@ -2120,6 +2121,20 @@ class MeetingRoom:
         self._meta_tasks.add(task)
         task.add_done_callback(self._meta_tasks.discard)
 
+    def _schedule_speaker_meta_persist(self, label: str) -> None:
+        """Фон: роль/имя перешли на метку (слияние голосов) — сохранить в БД и разослать."""
+        task = asyncio.create_task(self._persist_inherited_speaker_meta(label))
+        self._meta_tasks.add(task)
+        task.add_done_callback(self._meta_tasks.discard)
+
+    async def _persist_inherited_speaker_meta(self, label: str) -> None:
+        name = self.session.speaker_names.get(label)
+        await self._persist_speaker_role(
+            label, self.session.speaker_roles.get(label) or "", None,
+            display_name=name, set_display_name=bool(name),
+        )
+        await self.broadcast(self._speaker_roles_payload())
+
     async def _persist_segments(self, close: bool, title_override: str | None = None) -> None:
         """Сохранить committed-сегменты этой встречи (skip duplicates). При close — закрыть встречу."""
         if getattr(self, "persist_frozen", False):
@@ -2163,7 +2178,7 @@ class MeetingRoom:
                 for seg in self.session.committed_segments:
                     if seg.segment_id in existing_ids:
                         continue
-                    language, translation, diarized_speaker = segment_meta(seg)
+                    language, translation, diarized_speaker, _ = segment_meta(seg)
                     new_segments.append(seg)
                     db.add(TranscriptSegmentRecord(
                         session_id=self.meeting_id,

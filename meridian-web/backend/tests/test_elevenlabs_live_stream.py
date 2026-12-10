@@ -356,6 +356,35 @@ def test_tracker_matches_by_text_when_index_drifts_and_handles_early_diarized():
     assert tracker.on_merged("speaker_2", "speaker_3") == [(seg_b, "s2_speaker_3")]
 
 
+def test_tracker_index_points_to_other_text_uses_text_match():
+    tracker = DiarizationTracker(1)
+    seg_a, seg_b = object(), object()
+    tracker.register(0, seg_a, "первая реплика")
+    tracker.register(1, seg_b, "вторая реплика")
+    # индекс 0 указывает на чужой текст — метка уходит сегменту с совпадающим текстом
+    assert tracker.on_diarized(_diarized(0, "вторая реплика", ["speaker_1"])) == (seg_b, "s1_speaker_1")
+
+
+def test_tracker_index_points_to_other_text_without_match_gives_no_label():
+    tracker = DiarizationTracker(1)
+    tracker.register(0, object(), "первая реплика")
+    assert tracker.on_diarized(_diarized(0, "совсем другой текст", ["speaker_1"])) is None
+    # метка не поставлена и diarized не отмечен — позже сегмент можно разметить верным diarized
+    assert tracker.on_diarized(_diarized(0, "первая реплика", ["speaker_2"])) is not None
+
+
+def test_tracker_pending_with_other_text_not_applied_on_register():
+    tracker = DiarizationTracker(1)
+    seg_a, seg_b = object(), object()
+    tracker.register(1, seg_b, "вторая реплика")
+    assert tracker.on_diarized(_diarized(3, "вторая реплика", ["speaker_1"])) == (seg_b, "s1_speaker_1")
+    tracker = DiarizationTracker(1)
+    assert tracker.on_diarized(_diarized(3, "вторая реплика", ["speaker_1"])) is None  # pending
+    # под индексом 3 зарегистрирован чужой текст — отложенная метка ему не достаётся
+    assert tracker.register(3, seg_a, "первая реплика") is None
+    assert tracker.on_diarized(_diarized(3, "первая реплика", ["speaker_2"])) == (seg_a, "s1_speaker_2")
+
+
 # ---------- (6) язык ----------
 
 async def test_language_from_committed_goes_to_segment():
