@@ -26,7 +26,7 @@ class _Llm:
     def __init__(self, answer, delay=0.0):
         self.answer, self.delay, self.calls = answer, delay, 0
 
-    async def get_suggestion_async(self, prompt, max_tokens=None):
+    async def get_suggestion_async(self, prompt, max_tokens=None, purpose=None):
         self.calls += 1
         await asyncio.sleep(self.delay)
         return self.answer

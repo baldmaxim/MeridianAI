@@ -360,7 +360,8 @@ async def handle_meeting_finalize(payload: dict) -> None:
         fin_model = resolved.get("finalization_model") or settings.finalization_model
         fin_tokens = mode_tokens(resolved.get("mode", "balanced"), "finalization")
         client = LLMClient(api_key=key, model=fin_model, temperature=0.2,
-                           max_tokens=fin_tokens, timeout=settings.meeting_finalization_timeout_seconds)
+                           max_tokens=fin_tokens, timeout=settings.meeting_finalization_timeout_seconds,
+                           purpose="protocol")
         client.set_system_prompt(SYSTEM_PROMPT)
         user_prompt = build_user_prompt(meeting_block, transcript_text, documents_block,
                                         previous_meetings_block=previous_block,

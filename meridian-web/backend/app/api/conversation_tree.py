@@ -109,7 +109,8 @@ async def _build_llm_client(db: AsyncSession, meeting_id: int):
             return None
         resolved = await resolve_for_meeting(db, meeting_id)
         model = resolved.get("live_suggestion_model") or get_settings().finalization_model
-        return LLMClient(api_key=key, model=model, temperature=0.2, max_tokens=1400)
+        return LLMClient(api_key=key, model=model, temperature=0.2, max_tokens=1400,
+                         purpose="tree_manual")
     except Exception as e:
         logger.warning("conversation-tree: meeting %s client init failed: %s", meeting_id, str(e)[:120])
         return None

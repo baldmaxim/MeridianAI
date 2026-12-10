@@ -120,7 +120,7 @@ class _FakeLLM:
     def set_system_prompt(self, prompt):
         pass
 
-    async def get_suggestion_async(self, prompt, max_tokens=None):
+    async def get_suggestion_async(self, prompt, max_tokens=None, purpose=None):
         type(self).calls += 1
         if isinstance(self.answer, Exception):
             raise self.answer

@@ -56,7 +56,7 @@ class FakeLLM:
     def __init__(self):
         self.prompts: list[str] = []
 
-    async def get_suggestion_async(self, prompt, max_tokens=None):
+    async def get_suggestion_async(self, prompt, max_tokens=None, purpose=None):
         self.prompts.append(prompt)
         return CARDS
 

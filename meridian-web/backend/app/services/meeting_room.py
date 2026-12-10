@@ -2006,9 +2006,10 @@ class MeetingRoom:
         if not self._tree_dirty:
             return
         self._tree_dirty = False
-        llm_client = self.session.llm_client
-        if llm_client is None:
+        if self.session.llm_client is None:
             return
+        # Дерево тем — служебный вызов: дешёвая модель, если настроена
+        llm_client = self.session.utility_llm_client or self.session.llm_client
         dialog = self.session.recent_dialog_with_sides(
             max_chars=get_settings().conversation_tree_max_dialog_chars)
         if not dialog.strip():

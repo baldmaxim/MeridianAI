@@ -256,7 +256,7 @@ class _MockLLM:
         self._payload = payload
         self.calls = 0
 
-    async def get_suggestion_async(self, prompt, max_tokens=None):
+    async def get_suggestion_async(self, prompt, max_tokens=None, purpose=None):
         self.calls += 1
         return self._payload
 

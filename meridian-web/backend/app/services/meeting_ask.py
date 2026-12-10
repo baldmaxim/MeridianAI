@@ -355,6 +355,7 @@ async def answer_question(
     client = LLMClient(
         api_key=key, model=model, temperature=LLM_TEMPERATURE,
         max_tokens=mode_tokens(ai.get("mode", "balanced"), "manual"), timeout=LLM_TIMEOUT_SECONDS,
+        purpose="ask",
     )
     client.set_system_prompt(ANTICIPATE_SYSTEM_PROMPT if mode == "anticipate" else SYSTEM_PROMPT)
     prompt = f"{context}\n\n===== ВОПРОС =====\n{question}"

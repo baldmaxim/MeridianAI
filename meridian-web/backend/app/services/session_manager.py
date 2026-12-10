@@ -151,6 +151,8 @@ class SessionManager:
 
         # LLM client (initialized when API keys are available)
         self.llm_client: Optional[LLMClient] = None
+        # Дешёвая модель для служебных вызовов (классификатор сигналов, сводка встречи, дерево тем)
+        self.utility_llm_client: Optional[LLMClient] = None
 
         # Transcription service (created on start_listening)
         self.transcription_service = None
@@ -503,7 +505,8 @@ class SessionManager:
             return cache[prompt]
         try:
             raw = await asyncio.wait_for(
-                self.llm_client.get_suggestion_async(prompt, max_tokens=250),
+                self.llm_client.get_suggestion_async(
+                    prompt, max_tokens=250, purpose="query_expand"),
                 timeout=settings.document_query_expansion_timeout_seconds,
             )
         except Exception:
@@ -557,13 +560,25 @@ class SessionManager:
         """Configure LLM client with API key from database."""
         self._llm_api_key = api_key
         self._llm_temperature = temperature
+        settings = get_settings()
+        live_effort = settings.llm_live_reasoning_effort or None
         self.llm_client = LLMClient(
-            api_key=api_key, model=model, temperature=temperature
+            api_key=api_key, model=model, temperature=temperature,
+            reasoning_effort=live_effort, purpose="suggestion",
+        )
+        # Служебный клиент: своя (дешёвая) модель; пусто/совпало с live — live-модель и её reasoning
+        utility_model = settings.llm_utility_model or model
+        utility_effort = (live_effort if utility_model == model
+                          else (settings.llm_utility_reasoning_effort or None))
+        self.utility_llm_client = LLMClient(
+            api_key=api_key, model=utility_model, temperature=0.2,
+            reasoning_effort=utility_effort, purpose="utility",
         )
         self._model_clients = {model: self.llm_client}
         # Apply role system prompt if role was set before LLM
         if self.role_data and self.llm_client:
             self.llm_client.set_system_prompt(self.prompt_builder.system_prompt)
+            self.utility_llm_client.set_system_prompt(self.prompt_builder.system_prompt)
 
     # ---------------------------------------------------------------
     # Этап 9: resolved AI-настройки
@@ -595,7 +610,10 @@ class SessionManager:
             return self.llm_client
         client = self._model_clients.get(model)
         if client is None:
-            client = LLMClient(api_key=self._llm_api_key, model=model, temperature=self._llm_temperature)
+            client = LLMClient(
+                api_key=self._llm_api_key, model=model, temperature=self._llm_temperature,
+                reasoning_effort=get_settings().llm_live_reasoning_effort or None,
+            )
             if self.role_data:
                 client.set_system_prompt(self.prompt_builder.system_prompt)
             self._model_clients[model] = client
@@ -607,6 +625,8 @@ class SessionManager:
         self.prompt_builder = PromptBuilder(role_data=role_data)
         if self.llm_client:
             self.llm_client.set_system_prompt(self.prompt_builder.system_prompt)
+        if self.utility_llm_client:
+            self.utility_llm_client.set_system_prompt(self.prompt_builder.system_prompt)
 
     def set_custom_suggestion_types(self, types: list[dict] | None):
         """Override suggestion types from user settings."""
@@ -900,7 +920,8 @@ class SessionManager:
         if replay:
             return
         if self._meeting_memory.needs_summary_update() and self.llm_client:
-            asyncio.create_task(self._meeting_memory.update_summary(self.llm_client))
+            asyncio.create_task(self._meeting_memory.update_summary(
+                self.utility_llm_client or self.llm_client))
 
         # Schedule debounced AI hint check
         self._schedule_hint_check(segment)
@@ -1042,7 +1063,8 @@ class SessionManager:
                 # Feed meeting memory
                 self._meeting_memory.ingest_turn(turn)
                 if self._meeting_memory.needs_summary_update() and self.llm_client:
-                    asyncio.create_task(self._meeting_memory.update_summary(self.llm_client))
+                    asyncio.create_task(self._meeting_memory.update_summary(
+                        self.utility_llm_client or self.llm_client))
 
                 # Check auto-triggers for final segments
                 asyncio.create_task(self._check_legacy_auto_triggers(segment.text))
@@ -1410,7 +1432,7 @@ class SessionManager:
         check_id = uuid.uuid4().hex[:12]
         t0 = time.monotonic()
         result = await self._signal_engine.classify(
-            llm_client=self.llm_client,
+            llm_client=self.utility_llm_client or self.llm_client,
             role_name=self._role_name(),
             recent_dialog=recent,
             current_text=text,
@@ -1473,7 +1495,13 @@ class SessionManager:
         key = decision.cooldown_key or f"signal:{sig.novelty_key}"
         if now - self._auto_trigger_cooldown.get(key, 0) < self._auto_interval():
             return True  # cooldown → молчание
+        # Вторая пауза — по типу ситуации: разные формулировки одной темы не дёргают LLM снова.
+        trigger_cd = get_settings().auto_suggestion_trigger_cooldown_seconds
+        trigger_key = f"trigger:{sig.situation_type}"
+        if trigger_cd > 0 and now - self._auto_trigger_cooldown.get(trigger_key, 0) < trigger_cd:
+            return True  # cooldown по типу → молчание, без вызова LLM
         self._auto_trigger_cooldown[key] = now
+        self._auto_trigger_cooldown[trigger_key] = now
 
         status = ("Обнаружен переговорный риск…" if sig.risk_level == "high"
                   else "Анализирую переговорную ситуацию…")
@@ -1640,14 +1668,16 @@ class SessionManager:
                 max_cards, knowledge_context=pack.text_for("knowledge"),
                 previous_meetings_context=pack.text_for("previous_meeting"),
                 letters_context=pack.text_for("letters"))
-            raw = await self.llm_client.get_suggestion_async(prompt, max_tokens=_mode_tokens(self._mode(), "manual"))
+            raw = await self.llm_client.get_suggestion_async(
+                prompt, max_tokens=_mode_tokens(self._mode(), "manual"), purpose="manual")
             await self._emit_suggestion_cards(raw, "manual", doc_context_text=doc_combined)
         else:
             # Этап 4: добавить релевантные фрагменты документов встречи (из БД)
             ctx["document_context"] = await self._augment_doc_context(ctx.get("document_context", ""), context,
                                                                      expand_query=True)
             prompt = self.prompt_builder.build_tactical_hints_prompt(recent_dialog=context, **ctx)
-            raw = await self.llm_client.get_suggestion_async(prompt, max_tokens=600)
+            raw = await self.llm_client.get_suggestion_async(
+                prompt, max_tokens=600, purpose="manual")
             if raw:
                 for hint in self._parse_hints_array(raw):
                     await self._send_structured_suggestion(hint, is_auto=False)
@@ -1701,7 +1731,7 @@ class SessionManager:
         strengthen_client = self._client_for_model(self._ai("strengthen_model", None))
         full_text_parts: list[str] = []
         async for chunk_text in strengthen_client.get_suggestion_streaming_async(
-            prompt, max_tokens=_mode_tokens(self._mode(), "strengthen")
+            prompt, max_tokens=_mode_tokens(self._mode(), "strengthen"), purpose="strengthen"
         ):
             full_text_parts.append(chunk_text)
             await self._send_json({"type": "suggestion_chunk", "text": chunk_text})
@@ -1977,6 +2007,12 @@ class SessionManager:
             lines.append(f"Слабые стороны оппонента: {ctx['opponent_weaknesses']}")
         return "\n".join(lines)
 
+    def _auto_max_cards(self, settings) -> int:
+        """Число авто-карточек: значение профиля, но не больше потолка (<=0 — без потолка)."""
+        max_cards = self._ai("max_auto_cards", settings.suggestion_max_cards_auto)
+        cap = settings.auto_suggestion_max_cards_cap
+        return min(max_cards, cap) if cap > 0 else max_cards
+
     async def _auto_suggestion(self, keyword: str, recent: str, doc_context: str):
         """Авто-подсказка карточками (legacy single-hint при выключенном structured)."""
         settings = get_settings()
@@ -1984,7 +2020,8 @@ class SessionManager:
         if not structured:
             prompt = self.prompt_builder.build_auto_suggestion_structured_prompt(
                 keyword=keyword, recent_dialog=recent, document_context=doc_context)
-            raw = await self.llm_client.get_suggestion_async(prompt, max_tokens=200)
+            raw = await self.llm_client.get_suggestion_async(
+                prompt, max_tokens=200, purpose="auto_legacy")
             if raw:
                 hint = self._parse_single_hint(raw, keyword)
                 await self._send_structured_suggestion(hint, is_auto=True)
@@ -1996,13 +2033,15 @@ class SessionManager:
             document_already_augmented=True,
         )
         doc_combined = pack.combined_documents_text()
-        max_cards = self._ai("max_auto_cards", settings.suggestion_max_cards_auto)
+        max_cards = self._auto_max_cards(settings)
         prompt = build_auto_cards_prompt(
             self._role_name(), keyword, pack.text_for("recent_dialog"), doc_combined,
             max_cards, knowledge_context=pack.text_for("knowledge"),
             previous_meetings_context=pack.text_for("previous_meeting"),
-            letters_context=pack.text_for("letters"))
-        raw = await self.llm_client.get_suggestion_async(prompt, max_tokens=_mode_tokens(self._mode(), "auto"))
+            letters_context=pack.text_for("letters"),
+            disabled_types=settings.auto_suggestion_disabled_type_list)
+        raw = await self.llm_client.get_suggestion_async(
+            prompt, max_tokens=_mode_tokens(self._mode(), "auto"), purpose="auto")
         await self._emit_suggestion_cards(raw, "auto", trigger=keyword, doc_context_text=doc_combined)
 
     async def _auto_suggestion_from_signal(self, signal, recent: str, doc_context: str,
@@ -2020,13 +2059,15 @@ class SessionManager:
             document_already_augmented=True,
         )
         doc_combined = pack.combined_documents_text()
-        max_cards = self._ai("max_auto_cards", settings.suggestion_max_cards_auto)
+        max_cards = self._auto_max_cards(settings)
         prompt = build_auto_cards_prompt_from_signal(
             self._role_name(), signal, pack.text_for("recent_dialog"), doc_combined,
             max_cards, knowledge_context=pack.text_for("knowledge"),
             previous_meetings_context=pack.text_for("previous_meeting"),
-            letters_context=pack.text_for("letters"), speaker_context=speaker_context)
-        raw = await self.llm_client.get_suggestion_async(prompt, max_tokens=_mode_tokens(self._mode(), "auto"))
+            letters_context=pack.text_for("letters"), speaker_context=speaker_context,
+            disabled_types=settings.auto_suggestion_disabled_type_list)
+        raw = await self.llm_client.get_suggestion_async(
+            prompt, max_tokens=_mode_tokens(self._mode(), "auto"), purpose="auto")
         await self._emit_suggestion_cards(
             raw, "auto", trigger=f"signal:{signal.situation_type}", doc_context_text=doc_combined)
 
@@ -2039,11 +2080,24 @@ class SessionManager:
                 "Преобразуй ответ в ОДИН валидный JSON-объект {\"cards\":[...]} по схеме карточек. "
                 "Верни ТОЛЬКО JSON, без markdown:\n\n" + (raw or "")[:8000]
             )
-            repaired = await self.llm_client.get_suggestion_async(repair, max_tokens=600)
+            repaired = await self.llm_client.get_suggestion_async(
+                repair, max_tokens=600, purpose="repair")
             response = parse_suggestion_response(repaired, source_mode=source_mode, model=model)
         if response is None:
+            if source_mode == "auto":
+                # Авто-подсказка не должна превращаться в заглушку «Нужно уточнить» — молчим.
+                logger.info("[Suggest] auto: ответ модели не разобран, карточка не показана")
+                return
             response = fallback_response("Модель вернула некорректную структуру", raw_text=raw)
 
+        if source_mode == "auto":
+            disabled = set(settings.auto_suggestion_disabled_type_list)
+            if disabled:
+                response.cards = [c for c in response.cards if c.type not in disabled]
+            cap = settings.auto_suggestion_max_cards_cap
+            if cap > 0 and len(response.cards) > cap:
+                # sorted стабилен: при равном priority порядок модели сохраняется
+                response.cards = sorted(response.cards, key=lambda c: c.priority)[:cap]
         response.cards = apply_safety_checks(response.cards, doc_context_text)
         for c in response.cards:
             if trigger and not c.trigger:

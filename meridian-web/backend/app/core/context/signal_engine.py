@@ -319,7 +319,7 @@ class SignalEngine:
         )
 
         try:
-            call = llm_client.get_suggestion_async(prompt, max_tokens=600)
+            call = llm_client.get_suggestion_async(prompt, max_tokens=600, purpose="signal")
             if timeout_seconds is not None and timeout_seconds > 0:
                 raw = await asyncio.wait_for(call, timeout=timeout_seconds)
             else:

@@ -52,7 +52,7 @@ class FakeLLM:
     def set_system_prompt(self, s):
         pass
 
-    async def get_suggestion_async(self, prompt, max_tokens=None):
+    async def get_suggestion_async(self, prompt, max_tokens=None, purpose=None):
         return json.dumps(FAKE_RESULT, ensure_ascii=False)
 
 
@@ -171,7 +171,7 @@ async def test_job_saves_structured_rows(sqlite_sm, monkeypatch):
 
 async def test_job_invalid_json_error(sqlite_sm, monkeypatch):
     class BadLLM(FakeLLM):
-        async def get_suggestion_async(self, prompt, max_tokens=None):
+        async def get_suggestion_async(self, prompt, max_tokens=None, purpose=None):
             return "это не JSON, просто текст"
     _patch_llm(monkeypatch, BadLLM)
     sm = sqlite_sm
@@ -197,7 +197,7 @@ async def test_job_truncates_large_transcript(sqlite_sm, monkeypatch):
     captured = {}
 
     class CapLLM(FakeLLM):
-        async def get_suggestion_async(self, prompt, max_tokens=None):
+        async def get_suggestion_async(self, prompt, max_tokens=None, purpose=None):
             captured["prompt"] = prompt
             return json.dumps(FAKE_RESULT, ensure_ascii=False)
     _patch_llm(monkeypatch, CapLLM)

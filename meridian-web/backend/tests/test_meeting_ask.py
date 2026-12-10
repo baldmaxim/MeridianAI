@@ -28,7 +28,7 @@ class _FakeLLM:
     def set_system_prompt(self, prompt):
         self.system = prompt
 
-    async def get_suggestion_async(self, prompt, max_tokens=None):
+    async def get_suggestion_async(self, prompt, max_tokens=None, purpose=None):
         _FakeLLM.prompts.append(prompt)
         return _FakeLLM.reply
 

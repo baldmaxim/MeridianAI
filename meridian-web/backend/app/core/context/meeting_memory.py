@@ -52,10 +52,21 @@ def speaker_with_side(turn: "UtteranceTurn") -> str:
     return f"{turn.speaker} [{tag}]" if tag else turn.speaker
 
 
-SUMMARY_PROMPT = (
+# Сводка обновляется инкрементально: прошлая сводка + только новые реплики (а не весь диалог).
+SUMMARY_MAX_WORDS = 150
+
+SUMMARY_FIRST_PROMPT = (
     "Сократи следующий диалог до 5-8 предложений. "
-    "Сохрани: кто и что предложил, какие суммы/сроки озвучены, ключевые решения.\n\n"
-    "{turns_text}"
+    "Сохрани: кто и что предложил, какие суммы/сроки озвучены, ключевые решения. "
+    "Не длиннее {max_words} слов.\n\n"
+    "Новые реплики:\n{turns_text}"
+)
+
+SUMMARY_PROMPT = (
+    "Предыдущая сводка:\n{previous_summary}\n\n"
+    "Новые реплики:\n{turns_text}\n\n"
+    "Обнови сводку: сохрани важное из прошлой (кто и что предложил, суммы, сроки, решения) "
+    "и добавь новое из реплик. Не длиннее {max_words} слов."
 )
 
 
@@ -88,6 +99,8 @@ class MeetingMemory:
         self._rolling_summary: str = ""
         self._turns_since_summary: int = 0
         self._summary_updating: bool = False
+        # Сколько ходов уже учтено в сводке: в LLM уходят только turns[_summarized_upto:]
+        self._summarized_upto: int = 0
 
     # ------------------------------------------------------------------
     # Ingestion
@@ -149,13 +162,24 @@ class MeetingMemory:
             return
         self._summary_updating = True
         try:
-            turns_text = self._format_all_turns()
+            # Граница на момент сборки промпта. Последний ход ещё может дописываться тем же объектом —
+            # его не считаем учтённым: войдёт в следующую сводку целиком.
+            covered = max(self._summarized_upto, len(self._all_turns) - 1)
+            turns_text = self._format_turns(self._all_turns[self._summarized_upto:covered])
             if not turns_text:
                 return
-            prompt = SUMMARY_PROMPT.format(turns_text=turns_text)
-            result = await llm_client.get_suggestion_async(prompt, max_tokens=300)
+            if self._rolling_summary:
+                prompt = SUMMARY_PROMPT.format(
+                    previous_summary=self._rolling_summary, turns_text=turns_text,
+                    max_words=SUMMARY_MAX_WORDS)
+            else:
+                prompt = SUMMARY_FIRST_PROMPT.format(
+                    turns_text=turns_text, max_words=SUMMARY_MAX_WORDS)
+            result = await llm_client.get_suggestion_async(
+                prompt, max_tokens=400, purpose="summary")
             if result:
                 self._rolling_summary = result.strip()
+                self._summarized_upto = covered
                 self._turns_since_summary = 0
                 logger.info("[MeetingMemory] summary updated (%d chars)", len(self._rolling_summary))
         except Exception as e:
@@ -225,8 +249,12 @@ class MeetingMemory:
     # ------------------------------------------------------------------
 
     def _format_all_turns(self) -> str:
+        return self._format_turns(self._all_turns)
+
+    @staticmethod
+    def _format_turns(turns: List["UtteranceTurn"]) -> str:
         lines = []
-        for t in self._all_turns:
+        for t in turns:
             ts = t.wall_clock.strftime("%H:%M:%S")
             lines.append(f"[{ts}] {speaker_with_side(t)}: {t.text}")
         return "\n".join(lines)
@@ -244,5 +272,6 @@ class MeetingMemory:
         self._pinned_facts.clear()
         self._seen_fact_keys.clear()
         self._rolling_summary = ""
+        self._summarized_upto = 0
         self._turns_since_summary = 0
         self._summary_updating = False

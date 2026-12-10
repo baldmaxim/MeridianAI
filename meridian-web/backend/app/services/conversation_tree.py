@@ -252,7 +252,7 @@ class ConversationTreeService:
         } for t in current_topics]
         prompt = build_tree_extraction_prompt(dialog_text, json.dumps(compact, ensure_ascii=False))
         try:
-            raw = await llm_client.get_suggestion_async(prompt, max_tokens=1400)
+            raw = await llm_client.get_suggestion_async(prompt, max_tokens=1400, purpose="tree")
         except Exception as e:
             logger.warning("extract_live: meeting %s LLM error: %s", meeting_id, str(e)[:120])
             return [], False
@@ -573,7 +573,7 @@ class ConversationTreeService:
             + json.dumps(compact, ensure_ascii=False)
         )
         try:
-            raw = await llm_client.get_suggestion_async(prompt)
+            raw = await llm_client.get_suggestion_async(prompt, purpose="tree_refine")
         except Exception as e:
             logger.warning("refine: meeting %s LLM error: %s", meeting_id, str(e)[:120])
             return tree

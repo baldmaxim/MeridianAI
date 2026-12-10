@@ -618,6 +618,26 @@ class Settings(BaseSettings):
     def finalization_model(self) -> str:
         return self.meeting_finalization_model or "google/gemini-3-flash-preview"
 
+    # Расходы OpenRouter на live-встречах.
+    # reasoning у gemini-3-flash включён по умолчанию, биллится как output и съедает max_tokens
+    # (классификатор/карточки обрезаются → битый JSON). "" = параметр не отправлять.
+    llm_live_reasoning_effort: str = Field(default="minimal", alias="LLM_LIVE_REASONING_EFFORT")
+    # Дешёвая модель для служебных вызовов (классификатор, сводка, дерево тем). "" = live-модель.
+    llm_utility_model: str = Field(default="google/gemini-2.5-flash-lite", alias="LLM_UTILITY_MODEL")
+    # У 2.5-flash-lite reasoning выключен по умолчанию и effort не выбирается → ничего не шлём.
+    llm_utility_reasoning_effort: str = Field(default="", alias="LLM_UTILITY_REASONING_EFFORT")
+    # Авто-подсказки: пауза по типу ситуации, запрещённые типы карточек, потолок числа карточек.
+    auto_suggestion_trigger_cooldown_seconds: int = Field(
+        default=150, alias="AUTO_SUGGESTION_TRIGGER_COOLDOWN_SECONDS")  # <=0 — выключено
+    auto_suggestion_disabled_types: str = Field(
+        default="fixation,trade_concession,clarify", alias="AUTO_SUGGESTION_DISABLED_TYPES")
+    auto_suggestion_max_cards_cap: int = Field(
+        default=1, alias="AUTO_SUGGESTION_MAX_CARDS_CAP")  # <=0 — без потолка
+
+    @property
+    def auto_suggestion_disabled_type_list(self) -> list[str]:
+        return [t.strip() for t in (self.auto_suggestion_disabled_types or "").split(",") if t.strip()]
+
     # Структурированные live-подсказки (Этап 6)
     suggestion_structured_enabled: bool = Field(default=True, alias="SUGGESTION_STRUCTURED_ENABLED")
     suggestion_repair_enabled: bool = Field(default=True, alias="SUGGESTION_REPAIR_ENABLED")

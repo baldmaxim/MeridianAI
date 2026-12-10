@@ -42,6 +42,15 @@ def _rules(role_name: str) -> str:
     return CARDS_SYSTEM_PROMPT.format(role_name=role_name)
 
 
+def _disabled_types_line(disabled_types) -> list[str]:
+    """Запрет типов карточек для авто-режима (пусто — строки нет)."""
+    types = [t for t in (disabled_types or []) if t]
+    if not types:
+        return []
+    return ["- ЗАПРЕЩЁННЫЕ типы карточек (не используй, это правило важнее остальных): "
+            + ", ".join(types) + "."]
+
+
 def _knowledge_block(knowledge_context: str) -> list[str]:
     if not knowledge_context:
         return []
@@ -72,7 +81,8 @@ def _prev_block(previous_meetings_context: str) -> list[str]:
 def build_auto_cards_prompt(role_name: str, keyword: str, recent_dialog: str,
                             document_context: str, max_cards: int = 2,
                             knowledge_context: str = "", previous_meetings_context: str = "",
-                            letters_context: str = "") -> str:
+                            letters_context: str = "",
+                            disabled_types: list[str] | None = None) -> str:
     parts = [_rules(role_name), "", f"Триггер/ситуация: {keyword}" if keyword else "Авто-анализ последних реплик."]
     if document_context:
         parts += ["", document_context]
@@ -86,6 +96,7 @@ def build_auto_cards_prompt(role_name: str, keyword: str, recent_dialog: str,
         "",
         f"ЗАДАЧА: верни 0–{max_cards} карточки подсказок. Если полезного действия нет — верни {{\"cards\": []}}.",
         "Каждая карточка — отдельный тип. Сортируй по priority (1 — важнее).",
+        *_disabled_types_line(disabled_types),
         "",
         _CARD_SCHEMA,
     ]
@@ -115,7 +126,8 @@ def build_auto_cards_prompt_from_signal(role_name: str, signal, recent_dialog: s
                                         knowledge_context: str = "",
                                         previous_meetings_context: str = "",
                                         letters_context: str = "",
-                                        speaker_context: str = "") -> str:
+                                        speaker_context: str = "",
+                                        disabled_types: list[str] | None = None) -> str:
     """Авто-подсказки от контекстного переговорного сигнала (Signal Engine).
 
     signal: NegotiationSignal | dict. НЕ использует триггерные слова.
@@ -162,6 +174,7 @@ def build_auto_cards_prompt_from_signal(role_name: str, signal, recent_dialog: s
         "- Не раскрывай слабость нашей позиции.",
         "- Не выдумывай факты и документы. Нет доказательной опоры — needs_user_check=true.",
         "Сортируй по priority (1 — важнее).",
+        *_disabled_types_line(disabled_types),
         "",
         _CARD_SCHEMA,
     ]

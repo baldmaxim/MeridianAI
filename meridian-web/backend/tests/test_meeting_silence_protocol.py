@@ -32,7 +32,7 @@ async def test_silence_meeting_skips_llm(sqlite_sm, monkeypatch):
     calls = []
 
     class SpyLLM(FakeLLM):
-        async def get_suggestion_async(self, prompt, max_tokens=None):
+        async def get_suggestion_async(self, prompt, max_tokens=None, purpose=None):
             calls.append(prompt)
             return json.dumps(FAKE_RESULT, ensure_ascii=False)
 

@@ -22,7 +22,7 @@ class _FakeLLM:
         self._r = response
         self.model = "fake"
 
-    async def get_suggestion_async(self, prompt, max_tokens=None):
+    async def get_suggestion_async(self, prompt, max_tokens=None, purpose=None):
         return self._r
 
 
@@ -34,7 +34,7 @@ class _SlowLLM:
         self._r = response
         self.model = "slow"
 
-    async def get_suggestion_async(self, prompt, max_tokens=None):
+    async def get_suggestion_async(self, prompt, max_tokens=None, purpose=None):
         await asyncio.sleep(self._delay)
         return self._r
 
@@ -44,7 +44,7 @@ class _RaisingLLM:
 
     model = "raising"
 
-    async def get_suggestion_async(self, prompt, max_tokens=None):
+    async def get_suggestion_async(self, prompt, max_tokens=None, purpose=None):
         raise RuntimeError("boom")
 
 
@@ -56,7 +56,7 @@ class _PromptCapturingLLM:
         self.model = "capture"
         self.last_prompt = None
 
-    async def get_suggestion_async(self, prompt, max_tokens=None):
+    async def get_suggestion_async(self, prompt, max_tokens=None, purpose=None):
         self.last_prompt = prompt
         return self._r
 

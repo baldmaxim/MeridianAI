@@ -246,7 +246,7 @@ FAKE = {"candidates": [
 class FakeLLM:
     def __init__(self, *a, **k): pass
     def set_system_prompt(self, s): pass
-    async def get_suggestion_async(self, prompt, max_tokens=None):
+    async def get_suggestion_async(self, prompt, max_tokens=None, purpose=None):
         return json.dumps(FAKE, ensure_ascii=False)
 
 
@@ -337,7 +337,7 @@ async def test_extract_empty_completes_zero(le_sqlite, monkeypatch):
 # 18: невалидный JSON → learning_status error (финализация не страдает)
 async def test_extract_invalid_json_error(le_sqlite, monkeypatch):
     class BadLLM(FakeLLM):
-        async def get_suggestion_async(self, prompt, max_tokens=None):
+        async def get_suggestion_async(self, prompt, max_tokens=None, purpose=None):
             return "совсем не json"
     _patch(monkeypatch, BadLLM)
     sm = le_sqlite

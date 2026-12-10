@@ -17,6 +17,8 @@ from typing import Any, Dict, List, Optional
 
 import requests
 
+from ..llm.client import log_llm_usage, reasoning_body
+
 logger = logging.getLogger("meridian.batch")
 
 MAX_RETRIES = 3
@@ -72,9 +74,15 @@ def needs_translation(text: str) -> bool:
 class SegmentTranslator:
     API_URL = "https://openrouter.ai/api/v1/chat/completions"
 
-    def __init__(self, api_key: str, model: str = "google/gemini-3-flash-preview"):
+    def __init__(self, api_key: str, model: str = "google/gemini-3-flash-preview",
+                 reasoning_effort: Optional[str] = None):
         self.api_key = api_key
         self.model = model
+        if reasoning_effort is None:
+            # Как у live-подсказок: reasoning gemini-3-flash биллится как output и не нужен переводу
+            from ...config import get_settings
+            reasoning_effort = get_settings().llm_live_reasoning_effort
+        self.reasoning_effort = (reasoning_effort or "").strip() or None
 
     async def translate(self, texts: List[str], timeout: int = 180) -> Dict[int, str]:
         """Перевести иноязычные реплики. Возвращает {индекс в texts: перевод}.
@@ -114,6 +122,9 @@ class SegmentTranslator:
             "temperature": 0.1,
             "max_tokens": 8192,
         }
+        reasoning = reasoning_body(self.reasoning_effort)
+        if reasoning:
+            payload["reasoning"] = reasoning
         headers = {
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self.api_key}",
@@ -127,7 +138,11 @@ class SegmentTranslator:
                     logger.error("[Translate] OpenRouter %s: %s",
                                  response.status_code, response.text[:200])
                 return {}
-            content = (response.json().get("choices") or [{}])[0].get("message", {}).get("content")
+            body = response.json()
+            first_choice = (body.get("choices") or [{}])[0]
+            log_llm_usage("translate", self.model, body.get("usage"),
+                          first_choice.get("finish_reason"), payload["max_tokens"])
+            content = first_choice.get("message", {}).get("content")
             return self._parse(content, dict(items))
         except Exception as e:
             logger.error("[Translate] ошибка перевода: %s", e)

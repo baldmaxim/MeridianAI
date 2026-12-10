@@ -214,7 +214,8 @@ async def handle_learning_extract(payload: dict) -> None:
         learn_model = _resolved.get("learning_model") or settings.learning_model
 
         client = LLMClient(api_key=key, model=learn_model, temperature=0.2,
-                           max_tokens=4000, timeout=settings.learning_extraction_timeout_seconds)
+                           max_tokens=4000, timeout=settings.learning_extraction_timeout_seconds,
+                           purpose="learning")
         client.set_system_prompt(SYSTEM_PROMPT)
         prompt = build_user_prompt(meeting_block, protocol_block, transcript, existing,
                                    settings.learning_extraction_max_candidates)

@@ -273,6 +273,7 @@ async def _classify_by_llm(filename: str, text_head: str) -> tuple[str, list[str
     client = LLMClient(
         api_key=key, model=get_settings().learning_model, temperature=0,
         max_tokens=LLM_MAX_TOKENS, timeout=LLM_TIMEOUT_SECONDS,
+        purpose="doc_classify",
     )
     client.set_system_prompt(_LLM_SYSTEM_PROMPT)
     raw = await asyncio.wait_for(
